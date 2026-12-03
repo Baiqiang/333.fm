@@ -46,6 +46,25 @@ export interface LeagueStanding {
   user: User
 }
 
+export interface LeagueExpectedPoints {
+  userId: number
+  points: number
+  expectedPoints: number
+  weeks: {
+    competitionId: number
+    points: number | null
+    expectedPoints: number
+  }[]
+}
+
+export function useLeagueExpectedPoints(seasonNumber: number) {
+  return useFetch<LeagueExpectedPoints[]>(`/league/season/${seasonNumber}/expected-points`, {
+    baseURL: useRuntimeConfig().public.baseURL,
+    lazy: true,
+    server: false,
+  })
+}
+
 export interface LeagueResult {
   id: number
   seasonId: number

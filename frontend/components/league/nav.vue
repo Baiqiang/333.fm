@@ -39,6 +39,11 @@ const links = computed(() => {
   }
   ret.push(...[
     {
+      label: t('league.nav.luck'),
+      to: `/league/${props.season.number}/luck`,
+      icon: 'mdi:chart-box-outline',
+    },
+    {
       label: t('league.nav.statistics'),
       to: `/league/${props.season.number}/statistics`,
       icon: 'mdi:chart-box-outline',

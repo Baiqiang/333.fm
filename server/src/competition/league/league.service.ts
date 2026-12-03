@@ -32,6 +32,7 @@ import { calculateScores, DEFAULT_ELO, updateElo } from '@/utils/elo-calculator'
 import { generateScrambles } from '@/utils/scramble'
 
 import { CompetitionService } from '../competition.service'
+import { leaguePointBreakdown } from './league-points'
 
 export interface LeagueJob {
   competitionId: number
@@ -622,6 +623,30 @@ export class LeagueService {
         losses: 'ASC',
       },
     })
+  }
+
+  async getExpectedPoints(season: LeagueSeasons) {
+    const standings = await this.leagueStandingsRepository.find({
+      select: { userId: true, points: true },
+      where: { seasonId: season.id },
+    })
+    const completedIds = season.competitions.filter(c => c.hasEnded).map(c => c.id)
+    if (!completedIds.length) return leaguePointBreakdown(standings, [], [], season.competitions.length, [])
+    const [duels, results, leagueResults] = await Promise.all([
+      this.leagueDuelsRepository.find({
+        select: { competitionId: true, tierId: true, user1Id: true, user2Id: true },
+        where: { seasonId: season.id, competitionId: In(completedIds) },
+      }),
+      this.resultsRepository.find({
+        select: { competitionId: true, userId: true, values: true },
+        where: { competitionId: In(completedIds) },
+      }),
+      this.leagueResultsRepository.find({
+        select: { competitionId: true, userId: true, points: true },
+        where: { seasonId: season.id, competitionId: In(completedIds) },
+      }),
+    ])
+    return leaguePointBreakdown(standings, duels, results, season.competitions.length, leagueResults)
   }
 
   async getOrCreateStandings(season: LeagueSeasons) {

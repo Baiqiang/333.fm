@@ -672,11 +672,14 @@ export default {
       rules: 'Rules',
       statistics: 'Statistics',
       elos: 'ELO',
+      luck: 'Luck',
     },
     standing: {
       competitors: 'Competitors',
       sets: 'Sets',
       pts: 'PTS',
+      expectedPoints: 'Expected points',
+      expectedPointsHelp: 'Expected points with weekly results held fixed and opponents randomly assigned within the tier. Each week, compare against every other player: a win/draw/loss earns 2/1/0 points, and a bye earns 0. Average over all possible opponents, including bye slots, then sum all completed weeks. Missing submissions count as DNS.',
       wins: 'W',
       draws: 'D',
       losses: 'L',
@@ -726,6 +729,7 @@ export default {
     statistics: {
       tier: 'Tier',
       avgRank: 'Avg Rank',
+      luckHelp: 'Luck equals actual points minus expected points for completed weeks. A positive value means you earned more than expected under random pairings within your tier. A negative value means you earned less.',
     },
     pastSeasons: 'Past Seasons',
     profile: {

@@ -89,6 +89,15 @@ export class LeagueController {
     return standings
   }
 
+  @Get('season/:number/expected-points')
+  async getExpectedPoints(@Param('number', ParseIntPipe) number: number) {
+    const season = await this.leagueService.getSeason(number)
+    if (!season) {
+      throw new NotFoundException('Season not found')
+    }
+    return this.leagueService.getExpectedPoints(season)
+  }
+
   @Get('season/:number/update-standings')
   async updateStandings(@Param('number', ParseIntPipe) number: number) {
     const season = await this.leagueService.getSeason(number)

@@ -672,11 +672,14 @@ export default {
       rules: '规则',
       statistics: '统计',
       elos: 'ELO',
+      luck: '幸运值',
     },
     standing: {
       competitors: '选手',
       sets: '胜局',
       pts: '积分',
+      expectedPoints: '期望积分',
+      expectedPointsHelp: '保持各周成绩不变，随机安排同 tier 对手时的预期积分。每周与其他选手逐一比较，胜／平／负计 2／1／0 分，轮空计 0 分，对所有可能对手（含轮空名额）取平均，再累计所有已结束周。缺交按 DNS 处理。',
       wins: '胜',
       draws: '平',
       losses: '负',
@@ -726,6 +729,7 @@ export default {
     statistics: {
       tier: '分组',
       avgRank: '平均排名',
+      luckHelp: '幸运值＝实际积分－期望积分，只计算已结束周。正值表示实际得分高于随机安排同 tier 对手时的期望，负值表示低于期望。',
     },
     pastSeasons: '往期赛季',
     profile: {
