@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { useLeagueExpectedPoints } from '~/utils/league'
+
 const { t } = useI18n()
 const season = inject(SYMBOL_LEAGUE_SEASON)!
 const { data } = await useApi<LeagueStanding[]>(`/league/season/${season.value.number}/standings`)
 const { data: data2 } = await useApi<LeagueResult[]>(`/league/season/${season.value.number}/results`)
+const { data: expectedPoints } = useLeagueExpectedPoints(season.value.number)
+const expectedByUser = computed(() => new Map((expectedPoints.value ?? []).map(row => [row.userId, row.expectedPoints])))
 const allStandings = ref<LeagueStanding[]>(data.value || [])
 const allResults = ref<LeagueResult[]>(data2.value || [])
 const tierStandings = computed(() => {
@@ -78,7 +82,7 @@ function getResultClass(points?: number) {
       {{ $t('league.nav.standings') }}
     </Heading1>
     <div class="shadow-sm">
-      <div class="grid grid-cols-[max-content_max-content_max-content_2rem_2rem_2rem_max-content_1fr] overflow-x-auto">
+      <div class="grid grid-cols-[max-content_max-content_max-content_max-content_2rem_2rem_2rem_max-content_1fr] overflow-x-auto">
         <template v-for="{ tier, standings }, tierIndex in tierStandings" :key="tier.id">
           <div class="grid grid-cols-subgrid col-span-full bg-linear-to-r from-indigo-600 to-indigo-500 text-white mt-1 first:mt-0">
             <div class="p-2 font-semibold tracking-wide">
@@ -89,6 +93,13 @@ function getResultClass(points?: number) {
             </div>
             <div class="border-l border-indigo-400 p-2 font-medium">
               {{ $t('league.standing.pts') }}
+            </div>
+            <div class="border-l border-indigo-400 p-2 font-medium">
+              {{ $t('league.standing.expectedPoints') }}
+              <LeagueStatHelp
+                :id="`expected-points-help-${tier.id}`"
+                :text="$t('league.standing.expectedPointsHelp')"
+              />
             </div>
             <div class="border-l border-indigo-400 p-2 text-center font-medium">
               {{ $t('league.standing.wins') }}
@@ -120,6 +131,9 @@ function getResultClass(points?: number) {
             <UserAvatarName :user="standing.user" class="p-2 border-l border-gray-200" />
             <div class="p-2 border-l border-gray-200 text-center font-mono font-bold">
               {{ standing.points }}
+            </div>
+            <div class="p-2 border-l border-gray-200 text-center font-mono">
+              {{ expectedByUser.get(standing.userId)?.toFixed(2) ?? '–' }}
             </div>
             <div class="p-2 border-l border-gray-200 text-center font-mono">
               {{ standing.wins }}
