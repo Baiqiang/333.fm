@@ -50,6 +50,13 @@ export class SearchSubmissionsDto extends PaginationDto {
   analyzed?: boolean
 }
 
+export class SearchSubmissionFacetsDto extends SearchSubmissionsDto {
+  /** Comma-separated facets to return in full instead of their top values. */
+  @IsOptional()
+  @IsString()
+  expand?: string
+}
+
 export class SearchScramblesDto extends PaginationDto {
   @IsString()
   @IsOptional()

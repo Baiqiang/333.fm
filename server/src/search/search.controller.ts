@@ -1,6 +1,12 @@
 import { Controller, Get, Query } from '@nestjs/common'
 
-import { SearchCompetitionsDto, SearchDto, SearchScramblesDto, SearchSubmissionsDto } from './search.dto'
+import {
+  SearchCompetitionsDto,
+  SearchDto,
+  SearchScramblesDto,
+  SearchSubmissionFacetsDto,
+  SearchSubmissionsDto,
+} from './search.dto'
 import { SearchService } from './search.service'
 
 @Controller('search')
@@ -18,7 +24,7 @@ export class SearchController {
   }
 
   @Get('submissions/facets')
-  submissionFacets(@Query() dto: SearchSubmissionsDto) {
+  submissionFacets(@Query() dto: SearchSubmissionFacetsDto) {
     return this.searchService.submissionFacets(dto)
   }
 

@@ -44,7 +44,16 @@ export interface AnalysisFilters {
   eoNiss?: boolean
   /** Steps that must be done optimally. */
   optimal?: OptimalStep[]
+  /** Facets without a recognized value, written as `key:none`. */
+  missing?: NullableFacet[]
 }
+
+/** Facets whose value may be unrecognized, filterable with `key:none`. */
+export const NULLABLE_FACETS = ['subset', 'rzp', 'arm', 'trigger'] as const
+export type NullableFacet = typeof NULLABLE_FACETS[number]
+export const NONE_FILTER_VALUE = 'none'
+
+const NULLABLE_FACET_KEYS: Record<string, NullableFacet> = { subset: 'subset', rzp: 'rzp', drm: 'rzp', arm: 'arm', trigger: 'trigger' }
 
 export const ANALYSIS_FILTER_KEYS = ['user', 'trigger', 'rzp', 'drm', 'arm', 'switch', 'sdrm', 'sarm', 'subset', 'corners', 'edges', 'qt', 'eo', 'dr', 'htr', 'type', 'niss', 'eoniss', 'optimal'] as const
 
@@ -101,6 +110,11 @@ export function extractAnalysisFilters(query: string): { filters: AnalysisFilter
     const value = (quoted ?? plain ?? '').trim()
     if (!(ANALYSIS_FILTER_KEYS as readonly string[]).includes(key))
       return whole
+    const nullable = NULLABLE_FACET_KEYS[key]
+    if (nullable && value.toLowerCase() === NONE_FILTER_VALUE) {
+      filters.missing = [...new Set([...(filters.missing ?? []), nullable])]
+      return ' '
+    }
     let ok = true
     const next: AnalysisFilters = {}
     switch (key) {

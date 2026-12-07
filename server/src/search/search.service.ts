@@ -4,6 +4,7 @@ import {
   extractAnalysisFilters,
   FACET_FILTER_KEYS,
   hasAnalysisFilters,
+  type NullableFacet,
   type NumericFilter,
   parseSearchQuery,
   removeQueryFilters,
@@ -23,7 +24,13 @@ import { Submissions } from '@/entities/submissions.entity'
 import { Users } from '@/entities/users.entity'
 import { formatAlgorithm, replaceQuote, rotationString } from '@/utils'
 
-import { SearchCompetitionsDto, SearchDto, SearchScramblesDto, SearchSubmissionsDto } from './search.dto'
+import {
+  SearchCompetitionsDto,
+  SearchDto,
+  SearchScramblesDto,
+  SearchSubmissionFacetsDto,
+  SearchSubmissionsDto,
+} from './search.dto'
 
 const excludedTypes = [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS]
 const excludedSubTypes = [
@@ -32,6 +39,14 @@ const excludedSubTypes = [
   CompetitionSubType.HTR_PRACTICE,
   CompetitionSubType.JZP_PRACTICE,
 ]
+
+const FACET_COLUMNS: Record<NullableFacet | 'outcome', string> = {
+  outcome: 'outcome',
+  rzp: 'rzp',
+  arm: 'arm',
+  subset: 'htr_subset',
+  trigger: 'trigger_key',
+}
 
 /** LIKE pattern on a stored DRM (`4c2e`) or ARM (`21`) column. */
 function countPattern({ corners, edges }: CountFilter, arm: boolean) {
@@ -210,6 +225,7 @@ export class SearchService {
     this.applyNumeric(qb, 'a.eo_moves', filters.eo, 'eo')
     this.applyNumeric(qb, 'a.dr_moves', filters.dr, 'dr')
     this.applyNumeric(qb, 'a.htr_moves', filters.htr, 'htr')
+    for (const facet of filters.missing ?? []) qb.andWhere(`a.${FACET_COLUMNS[facet]} IS NULL`)
     for (const step of filters.optimal ?? []) {
       if (step === 'dr') qb.andWhere('a.optimal_dr IS NOT NULL AND a.dr_step_moves <= a.optimal_dr')
       else if (step === 'htr') qb.andWhere('a.optimal_htr IS NOT NULL AND a.htr_moves - a.dr_moves <= a.optimal_htr')
@@ -262,9 +278,11 @@ export class SearchService {
 
   /**
    * Counts of the most common analysis values among the matching submissions. Each facet ignores its own
-   * filter, so the other values stay selectable.
+   * filter, so the other values stay selectable. `other` counts the values beyond the top ones and `none`
+   * the submissions without a value.
    */
-  async submissionFacets(dto: SearchSubmissionsDto) {
+  async submissionFacets(dto: SearchSubmissionFacetsDto) {
+    const expand = new Set(dto.expand?.split(',') ?? [])
     const base = (q: string | undefined) => {
       const qb = this.submissionsRepository
         .createQueryBuilder('s')
@@ -283,19 +301,30 @@ export class SearchService {
       this.applySubmissionFilters(qb, { ...dto, q, analyzed: true })
       return qb
     }
-    const facet = async (name: SearchFacet, column: string, limit: number) => {
-      const rows: { value: string | number; count: string }[] = await base(
+    const counts = async (name: SearchFacet, column: string) => {
+      const rows: { value: string | null; count: string }[] = await base(
         removeQueryFilters(dto.q ?? '', FACET_FILTER_KEYS[name]),
       )
         .select(`a.${column}`, 'value')
         .addSelect('COUNT(*)', 'count')
-        .andWhere(`a.${column} IS NOT NULL`)
         .groupBy('value')
         .orderBy('count', 'DESC')
-        .limit(limit)
+        .addOrderBy('value', 'ASC')
         .getRawMany()
       return rows.map(r => ({ value: r.value, count: Number(r.count) }))
     }
+    const facet = async (name: NullableFacet | 'outcome', limit: number) => {
+      const rows = await counts(name, FACET_COLUMNS[name])
+      const values = rows.filter((r): r is { value: string; count: number } => r.value !== null)
+      const items = expand.has(name) ? values : values.slice(0, limit)
+      return {
+        items,
+        other: values.slice(items.length).reduce((sum, r) => sum + r.count, 0),
+        none: rows.find(r => r.value === null)?.count ?? 0,
+      }
+    }
+    const switchFacet = async () =>
+      (await counts('switch', 'switch_stage')).filter((r): r is { value: string; count: number } => r.value !== null)
     const eoNiss = async () => {
       const count = await base(removeQueryFilters(dto.q ?? '', FACET_FILTER_KEYS.eoNiss))
         .andWhere('a.eo_niss = 1')
@@ -304,13 +333,13 @@ export class SearchService {
     }
     const [total, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger] = await Promise.all([
       base(dto.q).getCount(),
-      facet('outcome', 'outcome', 10),
-      facet('rzp', 'rzp', 20),
-      facet('arm', 'arm', 20),
-      facet('switch', 'switch_stage', 3),
+      facet('outcome', 10),
+      facet('rzp', 20),
+      facet('arm', 20),
+      switchFacet(),
       eoNiss(),
-      facet('subset', 'htr_subset', 30),
-      facet('trigger', 'trigger_key', 30),
+      facet('subset', 30),
+      facet('trigger', 30),
     ])
     return { total, outcome, rzp, arm, switch: switchStage, eoNiss: eoNissFacet, subset, trigger }
   }

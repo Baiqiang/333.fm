@@ -1286,6 +1286,10 @@ export default {
     clearFilters: 'Clear all',
     invalidFilters: 'Invalid filters, searched as text: {filters}',
     analyzedOnly: 'Only solutions with recognized steps',
+    facetOther: 'Other',
+    facetShowAll: 'Show all',
+    facetLess: 'Show less',
+    facetNone: 'Unrecognized',
     facets: {
       outcome: 'Type',
       subset: 'Subset',

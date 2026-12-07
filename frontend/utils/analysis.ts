@@ -65,15 +65,22 @@ export interface AnalysisFacet {
   count: number
 }
 
+/** Top values of a facet; `other` counts the values beyond them and `none` the solutions without a value. */
+export interface AnalysisFacetList {
+  items: AnalysisFacet[]
+  other: number
+  none: number
+}
+
 export interface AnalysisFacets {
   total: number
-  outcome: AnalysisFacet[]
-  rzp: AnalysisFacet[]
-  arm: AnalysisFacet[]
+  outcome: AnalysisFacetList
+  rzp: AnalysisFacetList
+  arm: AnalysisFacetList
   switch: AnalysisFacet[]
   eoNiss: AnalysisFacet[]
-  subset: AnalysisFacet[]
-  trigger: AnalysisFacet[]
+  subset: AnalysisFacetList
+  trigger: AnalysisFacetList
 }
 
 export const ANALYSIS_STEP_CLASSES: Record<AnalysisStepKind, string> = {
@@ -108,9 +115,9 @@ export function analysisStepComment(kind: AnalysisStepKind, axis: string | null)
 
 const SLICE_AXES: Record<string, string> = { M: 'RL', E: 'UD', S: 'FB' }
 
-/** Slices of a `LS (M)` / `DS (E+S)` leftover, null for other details. */
+/** Slice of a `LS (M)` leftover, null for other details. */
 export function leftSlices(detail: string | undefined): string[] | null {
-  const m = detail?.match(/^[LD]S \(([MES+]+)\)$/)
+  const m = detail?.match(/^LS \(([MES])\)$/)
   return m ? m[1].split('+') : null
 }
 

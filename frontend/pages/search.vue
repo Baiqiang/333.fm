@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SearchFacet } from '@333fm/utils'
-import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, removeQueryFilters } from '@333fm/utils'
+import type { NullableFacet, SearchFacet } from '@333fm/utils'
+import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, NONE_FILTER_VALUE, removeQueryFilters } from '@333fm/utils'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -40,20 +40,42 @@ const endDate = ref((route.query.endDate as string) || '')
 const competitionType = ref<number | undefined>(route.query.type !== undefined ? Number(route.query.type) : undefined)
 const analyzedOnly = ref(route.query.analyzed === '1')
 const facets = ref<AnalysisFacets | null>(null)
+/** Facets showing all their values instead of the top ones. */
+const expandedFacets = ref<SearchFacet[]>([])
+type FacetItemKind = 'value' | 'none' | 'more' | 'less'
+interface FacetItem {
+  facet: SearchFacet
+  kind: FacetItemKind
+  value: string
+  count?: number
+  label: string
+  active: boolean
+}
 const facetGroups = computed(() => {
   if (!facets.value)
     return []
   const f = facets.value
   const { filters } = extractAnalysisFilters(query.value)
-  const facet = (name: SearchFacet, items: AnalysisFacet[], format: (v: string) => string, active: string | undefined) =>
+  const facet = (name: SearchFacet, items: AnalysisFacet[], format: (v: string) => string, active: string | undefined): FacetItem[] =>
     // A selected value outside the top values (or filtering everything out) stays visible to unselect it.
     (active && !items.some(i => i.value === active) ? [{ value: active, count: f.total }, ...items] : items)
-      .map(i => ({ facet: name, value: i.value, count: i.count, label: format(i.value), active: i.value === active }))
+      .map(i => ({ facet: name, kind: 'value', value: i.value, count: i.count, label: format(i.value), active: i.value === active }))
+  const list = (name: NullableFacet | 'outcome', l: AnalysisFacetList, format: (v: string) => string, active: string | undefined): FacetItem[] => {
+    const missing = filters.missing?.includes(name as NullableFacet) ?? false
+    const items = facet(name, l.items, format, active)
+    if (l.other)
+      items.push({ facet: name, kind: 'more', value: '', count: l.other, label: t('search.facetOther'), active: false })
+    else if (expandedFacets.value.includes(name))
+      items.push({ facet: name, kind: 'less', value: '', label: t('search.facetLess'), active: false })
+    if (l.none || missing)
+      items.push({ facet: name, kind: 'none', value: NONE_FILTER_VALUE, count: l.none, label: t('search.facetNone'), active: missing })
+    return items
+  }
   const groups = [
-    { key: 'outcome', label: t('search.facets.outcome'), items: facet('outcome', f.outcome, v => t(`analysis.outcomes.${v}`), filters.outcome) },
-    { key: 'subset', label: t('search.facets.subset'), items: facet('subset', f.subset, formatHtrSubset, filters.subset && (f.subset.find(i => i.value.split('/').includes(filters.subset!))?.value ?? filters.subset)) },
-    { key: 'rzp', label: t('search.facets.rzp'), items: facet('rzp', f.rzp, v => v, countFilterValue(filters.rzp, false)) },
-    { key: 'arm', label: t('search.facets.arm'), items: facet('arm', f.arm, armQuery, countFilterValue(filters.arm, true)) },
+    { key: 'outcome', label: t('search.facets.outcome'), items: list('outcome', f.outcome, v => t(`analysis.outcomes.${v}`), filters.outcome) },
+    { key: 'subset', label: t('search.facets.subset'), items: list('subset', f.subset, formatHtrSubset, filters.subset && (f.subset.items.find(i => i.value.split('/').includes(filters.subset!))?.value ?? filters.subset)) },
+    { key: 'rzp', label: t('search.facets.rzp'), items: list('rzp', f.rzp, v => v, countFilterValue(filters.rzp, false)) },
+    { key: 'arm', label: t('search.facets.arm'), items: list('arm', f.arm, armQuery, countFilterValue(filters.arm, true)) },
     {
       key: 'niss',
       label: t('search.facets.switch'),
@@ -62,7 +84,7 @@ const facetGroups = computed(() => {
         ...facet('switch', f.switch, v => t(`analysis.switch.${v}`), filters.switch),
       ],
     },
-    { key: 'trigger', label: t('search.facets.trigger'), items: facet('trigger', f.trigger, v => v, f.trigger.find(i => filters.trigger?.includes(i.value))?.value ?? filters.trigger?.[0]) },
+    { key: 'trigger', label: t('search.facets.trigger'), items: list('trigger', f.trigger, v => v, f.trigger.items.find(i => filters.trigger?.includes(i.value))?.value ?? filters.trigger?.[0]) },
   ]
   return groups.filter(g => g.items.length > 0)
 })
@@ -176,28 +198,52 @@ async function doSimpleSearch() {
   }
 }
 
+function submissionParams(page = 1) {
+  const params: Record<string, any> = { page, limit: DEFAULT_LIMIT }
+  if (query.value.trim())
+    params.q = query.value.trim()
+  if (minMoves.value !== undefined && minMoves.value !== null)
+    params.minMoves = minMoves.value
+  if (maxMoves.value !== undefined && maxMoves.value !== null)
+    params.maxMoves = maxMoves.value
+  if (startDate.value)
+    params.startDate = startDate.value
+  if (endDate.value)
+    params.endDate = endDate.value
+  if (analyzedOnly.value)
+    params.analyzed = true
+  return params
+}
+
+async function fetchFacets(params: Record<string, any>) {
+  const expand = expandedFacets.value.join(',')
+  const { data } = await useApi<AnalysisFacets>('/search/submissions/facets', { params: expand ? { ...params, expand } : params })
+  return data.value
+}
+
+async function toggleFacetExpanded(name: SearchFacet) {
+  expandedFacets.value = expandedFacets.value.includes(name)
+    ? expandedFacets.value.filter(n => n !== name)
+    : [...expandedFacets.value, name]
+  facets.value = (await fetchFacets(submissionParams())) ?? facets.value
+}
+
+function clickFacet(item: FacetItem) {
+  if (item.kind === 'more' || item.kind === 'less')
+    toggleFacetExpanded(item.facet)
+  else
+    toggleFacet(item.facet, item.value, item.active)
+}
+
 async function doAdvancedSubmissionSearch(page = 1) {
   router.replace({ query: buildQuery({ page }) })
   advLoading.value = true
   try {
-    const params: Record<string, any> = { page, limit: DEFAULT_LIMIT }
-    if (query.value.trim())
-      params.q = query.value.trim()
-    if (minMoves.value !== undefined && minMoves.value !== null)
-      params.minMoves = minMoves.value
-    if (maxMoves.value !== undefined && maxMoves.value !== null)
-      params.maxMoves = maxMoves.value
-    if (startDate.value)
-      params.startDate = startDate.value
-    if (endDate.value)
-      params.endDate = endDate.value
-    if (analyzedOnly.value)
-      params.analyzed = true
-
+    const params = submissionParams(page)
     const withFacets = analyzedOnly.value || hasStepFilters(query.value)
     const [{ data }, facetData] = await Promise.all([
       useApi<Pagination<Submission>>('/search/submissions', { params }),
-      withFacets ? useApi<AnalysisFacets>('/search/submissions/facets', { params }).then(r => r.data.value) : null,
+      withFacets ? fetchFacets(params) : null,
     ])
     if (data.value) {
       advSubmissions.value = data.value.items
@@ -522,18 +568,25 @@ useSeoMeta({ title: t('search.title') })
           <div class="flex flex-wrap gap-1">
             <button
               v-for="item in group.items"
-              :key="`${item.facet}:${item.value}`"
+              :key="`${item.facet}:${item.kind}:${item.value}`"
               class="inline-flex items-center gap-1 px-1.5 py-0.5 transition-colors"
               :class="[
-                group.key === 'trigger' && 'font-mono',
+                group.key === 'trigger' && item.kind === 'value' && 'font-mono',
                 item.active
                   ? 'bg-indigo-500 text-white hover:bg-indigo-600'
-                  : 'bg-gray-100 dark:bg-gray-800 hover:bg-indigo-100 dark:hover:bg-indigo-900',
+                  : item.kind === 'more' || item.kind === 'less'
+                    ? 'text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900'
+                    : item.kind === 'none'
+                      ? 'bg-gray-100 dark:bg-gray-800 text-gray-500 italic hover:bg-indigo-100 dark:hover:bg-indigo-900'
+                      : 'bg-gray-100 dark:bg-gray-800 hover:bg-indigo-100 dark:hover:bg-indigo-900',
               ]"
-              @click="toggleFacet(item.facet, item.value, item.active)"
+              :title="item.kind === 'more' ? $t('search.facetShowAll') : undefined"
+              @click="clickFacet(item)"
             >
               {{ item.label }}
-              <span :class="item.active ? 'text-indigo-100' : 'text-gray-400'">{{ item.count }}</span>
+              <span v-if="item.count !== undefined" :class="item.active ? 'text-indigo-100' : 'text-gray-400'">{{ item.count }}</span>
+              <Icon v-if="item.kind === 'more'" name="heroicons:chevron-down-16-solid" size="12" />
+              <Icon v-if="item.kind === 'less'" name="heroicons:chevron-up-16-solid" size="12" />
               <Icon v-if="item.active" name="heroicons:x-mark-16-solid" size="12" />
             </button>
           </div>

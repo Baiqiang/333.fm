@@ -1220,8 +1220,9 @@ const MAX_LEFT_PIECES = 5
 const SLICE_EDGES: [string, number[]][] = [['M', [0, 2, 4, 6]], ['E', [8, 9, 10, 11]], ['S', [1, 3, 5, 7]]]
 
 /**
- * Pieces a skeleton leaves: `LS (M)` / `DS (M+E)` when corners are solved and the unsolved edges stay in one / two
- * slices (centers may be off), otherwise `L3C`, `L4E`, `L4X` (2 corners and 2 edges), `L3C2E`; null with more than 5 corners or edges.
+ * Pieces a skeleton leaves: `LS (M)` when corners are solved and the unsolved edges form a 3-cycle or two swaps within
+ * one slice (centers may be off), otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
+ * `L3C2E`; null with more than 5 corners or edges.
  */
 function leftPieces(scramble: string, skeleton: string): string | null {
   const state = skeletonCube(scramble, skeleton)
@@ -1230,19 +1231,21 @@ function leftPieces(scramble: string, skeleton: string): string | null {
   const cube = state.getBestPlacement()
   const edgesLeft = cube.getRawEdges().flatMap((e, piece) => (e === piece * 2 ? [] : [{ piece, position: e >> 1 }]))
   const sliceOf = (edge: number) => SLICE_EDGES.find(([, s]) => s.includes(edge))![0]
-  const inSlice = edgesLeft.every(e => sliceOf(e.piece) === sliceOf(e.position))
-  const slices = SLICE_EDGES.map(([name]) => name).filter(name => edgesLeft.some(e => sliceOf(e.piece) === name))
-  const centersOff = cube.getCenterCycles() > 0
-  if (inSlice && !cube.getCornerStatus().length && (slices.length === 1 || slices.length === 2))
-    return `${slices.length === 1 ? 'LS' : 'DS'} (${slices.join('+')})`
-  if (centersOff)
+  const slices = new Set(edgesLeft.flatMap(e => [sliceOf(e.piece), sliceOf(e.position)]))
+  const edgeStatus = cube.getEdgeStatus()
+  const edgeShape = edgeStatus.every(e => !e.flip) ? edgeStatus.map(e => e.length).sort().join() : ''
+  if (slices.size === 1 && !cube.getCornerStatus().length && (edgeShape === '3' || edgeShape === '2,2'))
+    return `LS (${[...slices][0]})`
+  if (cube.getCenterCycles() > 0)
     return null
   const corners = cube.getCornerStatus().reduce((n, c) => n + c.length, 0)
-  const edges = cube.getEdgeStatus().reduce((n, e) => n + e.length, 0)
+  const edges = edgeStatus.reduce((n, e) => n + e.length, 0)
   if ((!corners && !edges) || corners > MAX_LEFT_PIECES || edges > MAX_LEFT_PIECES)
     return null
   if (corners === 2 && edges === 2)
     return 'L4X'
+  if (!corners && edgeShape === '2,2')
+    return 'L2E2E'
   return `L${corners ? `${corners}C` : ''}${edges ? `${edges}E` : ''}`
 }
 

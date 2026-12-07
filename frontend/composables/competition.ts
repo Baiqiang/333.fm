@@ -1,4 +1,5 @@
 import {
+  calculateMoveMetric,
   calculateSolutionScore,
   DNF,
   funChallengeMetric,
@@ -50,35 +51,27 @@ export function useComputedState(props: { scramble: Scramble, competition?: Comp
     const bestCube = cube.getBestPlacement()
     return bestCube.isSolved()
   })
-  const moves = computed<number>(() => {
+  // Hidden-scramble challenges only expose cubieCube, so the solved check relies on isSolved
+  function countMoves(metric: MoveMetric): number {
     if (!isSolved.value || !solutionAlg.value)
       return DNF
     try {
-      const score = calculateSolutionScore(
-        props.scramble.scramble,
-        form.solution,
-        challengeMetric.value || MoveMetric.HTM,
-      )
-      if (score.moves === DNF)
+      const value = props.scramble.scramble
+        ? calculateSolutionScore(props.scramble.scramble, form.solution, metric).moves
+        : calculateMoveMetric(form.solution, metric) * 100
+      if (value === DNF || value > 8000)
         return DNF
-      return score.moves / 100
+      return value / 100
     }
     catch (e) {
       return DNF
     }
-  })
+  }
+  const moves = computed<number>(() => countMoves(challengeMetric.value || MoveMetric.HTM))
   const htmMoves = computed<number>(() => {
-    if (!challengeMetric.value || !isSolved.value || !solutionAlg.value)
+    if (!challengeMetric.value)
       return DNF
-    try {
-      const score = calculateSolutionScore(props.scramble.scramble, form.solution, MoveMetric.HTM)
-      if (score.moves === DNF)
-        return DNF
-      return score.moves / 100
-    }
-    catch (e) {
-      return DNF
-    }
+    return countMoves(MoveMetric.HTM)
   })
   const centersRestored = computed<boolean | null>(() => {
     if (!requireCentersRestored.value)

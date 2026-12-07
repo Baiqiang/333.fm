@@ -1286,6 +1286,10 @@ export default {
     clearFilters: '全部清除',
     invalidFilters: '无效筛选，已按文本搜索：{filters}',
     analyzedOnly: '只看识别出步骤的解法',
+    facetOther: '其他',
+    facetShowAll: '展开全部',
+    facetLess: '收起',
+    facetNone: '未识别',
     facets: {
       outcome: '类型',
       subset: 'Subset',
