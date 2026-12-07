@@ -90,11 +90,15 @@ const solutions = computed(() => {
     { key: 'dr', label: t('analysis.solutions.dr'), moves: drOptimal ? s.dr : undefined, length: a.optimalEoDr },
     { key: 'htr', label: t('analysis.solutions.htr'), moves: s.htr, length: a.optimalHtr },
     { key: 'htrNiss', label: t('analysis.solutions.htrNiss'), moves: a.optimalHtrNiss !== a.optimalHtr ? s.htrNiss : undefined, length: a.optimalHtrNiss },
-    { key: 'htrFinish', label: t('analysis.solutions.htrFinish'), moves: s.htrFinish, length: a.optimalHtrFinish },
-    { key: 'drFinish', label: t('analysis.solutions.drFinish'), moves: s.drFinish, length: a.optimalDrFinish },
+    { key: 'htrFinish', label: t('analysis.solutions.htrFinish'), moves: s.htrFinish, length: a.optimalHtrFinish, all: s.htrFinishAll, classes: s.htrFinishClasses },
+    { key: 'drFinish', label: t('analysis.solutions.drFinish'), moves: s.drFinish, length: a.optimalDrFinish, all: s.drFinishAll, classes: s.drFinishClasses },
     { key: 'drFinishFree', label: t('analysis.solutions.drFinishFree'), moves: s.drFinishFree, length: a.optimalDrFinishFree },
-  ].filter(x => x.moves)
+  ]
+    .filter(x => x.moves)
+    .map(x => ({ ...x, all: x.all?.length ? x.all : [x.moves!], classes: x.classes ?? 1 }))
 })
+const INLINE_SOLUTIONS = 3
+const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
 </script>
 
 <template>
@@ -179,7 +183,7 @@ const solutions = computed(() => {
           class="px-1.5 py-px hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
           :title="$t('analysis.subset')"
         >
-          {{ analysis.drEdges !== null ? `${formatHtrSubset(analysis.htrSubset)} ${analysis.drEdges}e` : formatHtrSubset(analysis.htrSubset) }}
+          {{ formatDRSubset(analysis.htrSubset, analysis.drCorners, analysis.drEdges) }}
         </NuxtLink>
       </span>
       <button type="button" class="text-indigo-500 px-1" @click="showDetails = !showDetails">
@@ -224,7 +228,19 @@ const solutions = computed(() => {
           </div>
           <div v-for="s in solutions" :key="s.key" class="flex gap-2">
             <span class="shrink-0 text-gray-500">{{ s.label }} ({{ s.length }})</span>
-            <span class="font-mono">{{ s.moves }}</span>
+            <div class="min-w-0">
+              <div v-for="moves in s.all.slice(0, INLINE_SOLUTIONS)" :key="moves" class="font-mono">
+                {{ moves }}
+              </div>
+              <button
+                v-if="s.classes > INLINE_SOLUTIONS"
+                type="button"
+                class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
+                @click="solutionsDialog = s"
+              >
+                {{ $t('analysis.allSolutions', { n: s.classes }) }}
+              </button>
+            </div>
           </div>
         </template>
         <div v-if="analysis.repaired" class="text-yellow-600">
@@ -291,6 +307,27 @@ const solutions = computed(() => {
             @click="report"
           >
             {{ $t('analysis.report.submit') }}
+          </button>
+        </div>
+      </Modal>
+      <Modal v-if="solutionsDialog" :cancel="() => solutionsDialog = null">
+        <div class="mb-1 font-bold">
+          {{ solutionsDialog.label }} ({{ solutionsDialog.length }})
+        </div>
+        <div class="text-gray-500 text-sm mb-3">
+          {{ $t('analysis.sliceDistinct') }}
+          <template v-if="solutionsDialog.classes > solutionsDialog.all.length">
+            · {{ $t('analysis.showingSolutions', { shown: solutionsDialog.all.length, n: solutionsDialog.classes }) }}
+          </template>
+        </div>
+        <ol class="max-h-[60vh] overflow-y-auto font-mono text-sm list-decimal pl-8">
+          <li v-for="moves in solutionsDialog.all" :key="moves">
+            {{ moves }}
+          </li>
+        </ol>
+        <div class="flex justify-end mt-4">
+          <button class="bg-gray-200 hover:bg-gray-300 cursor-pointer px-2 py-1" @click="solutionsDialog = null">
+            {{ $t('analysis.close') }}
           </button>
         </div>
       </Modal>

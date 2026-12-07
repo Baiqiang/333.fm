@@ -1216,6 +1216,10 @@ export default {
     afterRzp: 'RZP 之后 {moves} 步完成 DR，最优 {optimal} 步',
     replacement: '替换',
     optimalSolutions: '最优解',
+    allSolutions: '查看全部 {n} 种',
+    sliceDistinct: '已按 slice 等价去重',
+    showingSolutions: '显示 {shown} / {n} 种',
+    close: '关闭',
     solutions: {
       htr: 'HTR',
       htrNiss: 'HTR（NISS）',

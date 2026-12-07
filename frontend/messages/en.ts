@@ -1216,6 +1216,10 @@ export default {
     afterRzp: 'DR in {moves} moves after RZP, optimal {optimal}',
     replacement: 'Replaced',
     optimalSolutions: 'Optimal solutions',
+    allSolutions: 'All {n} solutions',
+    sliceDistinct: 'Slice-equivalent solutions merged',
+    showingSolutions: 'showing {shown} of {n}',
+    close: 'Close',
     solutions: {
       htr: 'HTR',
       htrNiss: 'HTR with NISS',
