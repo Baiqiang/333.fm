@@ -124,7 +124,7 @@ const solutions = computed(() => {
       <NuxtLink
         v-if="analysis.trigger && analysis.triggerKey"
         :to="analysisSearchLink('trigger', analysis.triggerKey)"
-        class="relative px-1.5 py-0.5 border border-indigo-300 text-indigo-600 dark:text-indigo-300 font-mono hover:bg-indigo-50 dark:hover:bg-indigo-950"
+        class="px-1.5 py-px border border-indigo-300 text-indigo-600 dark:text-indigo-300 font-mono hover:bg-indigo-50 dark:hover:bg-indigo-950"
         :title="$t('analysis.searchTrigger')"
       >
         {{ formatAnalysisMoves(analysis.trigger.side === 'normal' ? analysis.trigger.moves : '', analysis.trigger.side === 'inverse' ? analysis.trigger.moves : '') }}
@@ -135,7 +135,7 @@ const solutions = computed(() => {
       >
         <NuxtLink
           :to="analysisSearchLink('drm', analysis.rzp)"
-          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          class="px-1.5 py-px hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
           :title="$t('analysis.drm')"
         >
           {{ analysis.rzp }}
@@ -143,7 +143,7 @@ const solutions = computed(() => {
         <NuxtLink
           v-if="analysis.arm"
           :to="analysisSearchLink('drm', analysis.rzp, { arm: armQuery(analysis.arm) })"
-          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          class="px-1.5 py-px hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
           :title="$t('analysis.arm')"
         >
           {{ formatArm(analysis.arm) }}
@@ -155,7 +155,7 @@ const solutions = computed(() => {
       >
         <NuxtLink
           :to="analysisSearchLink('switch', 'rzp', { sdrm: analysis.rzpSwitchDrm })"
-          class="px-1.5 py-0.5 hover:bg-orange-50 dark:hover:bg-orange-950"
+          class="px-1.5 py-px hover:bg-orange-50 dark:hover:bg-orange-950"
           :title="`${$t('analysis.switch.rzp')} · ${$t('analysis.drm')}`"
         >
           {{ analysis.rzpSwitchDrm }}
@@ -163,7 +163,7 @@ const solutions = computed(() => {
         <NuxtLink
           v-if="analysis.rzpSwitchArm"
           :to="analysisSearchLink('switch', 'rzp', { sdrm: analysis.rzpSwitchDrm, sarm: armQuery(analysis.rzpSwitchArm) })"
-          class="px-1.5 py-0.5 hover:bg-orange-50 dark:hover:bg-orange-950"
+          class="px-1.5 py-px hover:bg-orange-50 dark:hover:bg-orange-950"
           :title="`${$t('analysis.switch.rzp')} · ${$t('analysis.arm')}`"
         >
           {{ formatArm(analysis.rzpSwitchArm) }}
@@ -176,13 +176,13 @@ const solutions = computed(() => {
         <NuxtLink
           v-if="analysis.htrSubset"
           :to="{ path: '/tools/htr-subset-stats', query: { subset: analysis.htrSubset } }"
-          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          class="px-1.5 py-px hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
           :title="$t('analysis.subset')"
         >
           {{ analysis.drEdges !== null ? `${formatHtrSubset(analysis.htrSubset)} ${analysis.drEdges}e` : formatHtrSubset(analysis.htrSubset) }}
         </NuxtLink>
       </span>
-      <button class="text-indigo-500 px-1" @click="showDetails = !showDetails">
+      <button type="button" class="text-indigo-500 px-1" @click="showDetails = !showDetails">
         {{ $t('analysis.details') }}
         <Icon :name="showDetails ? 'solar:alt-arrow-up-bold' : 'solar:alt-arrow-down-bold'" size="12" />
       </button>
@@ -246,7 +246,7 @@ const solutions = computed(() => {
           <span v-if="reported" class="text-green-600 dark:text-green-400">
             {{ $t('analysis.report.done') }}
           </span>
-          <button v-else class="text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 inline-flex items-center gap-0.5" @click="reportDialog.reveal()">
+          <button v-else type="button" class="text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 inline-flex items-center gap-0.5" @click="reportDialog.reveal()">
             <Icon name="heroicons:flag" size="12" />
             {{ $t('analysis.report.button') }}
           </button>

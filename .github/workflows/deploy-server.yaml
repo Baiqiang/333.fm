@@ -40,6 +40,6 @@ jobs:
             cd ${{ secrets.DEPLOY_PATH }}
             git pull
             pnpm install --frozen-lockfile --filter "333.fm-server..."
-            pnpm --filter 333.fm-server build
+            pnpm --filter "333.fm-server..." build
             cd server
             pm2 startOrReload ecosystem.config.js

@@ -290,11 +290,11 @@ function reset() {
         class="mt-4"
         :attrs="{ disabled: !canSubmit && submissions.length === 0 }"
       >
+        <SubmissionStepPreview class="px-2" :scramble="scramble.scramble" :comment="form.comment" :solution="form.solution" />
         <template #description>
           <p class="py-1" v-html="$t('weekly.comment.description')" />
         </template>
       </FormInput>
-      <SubmissionStepPreview :scramble="scramble.scramble" :comment="form.comment" :solution="form.solution" />
       <FormAttachments
         v-if="allowAttachment"
         v-model="form.attachments"
