@@ -28,7 +28,7 @@ import { solveEODR } from '@/utils/eo-dr'
 import { solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 15
+export const ANALYSIS_VERSION = 16
 
 const SKIPPED_OUTCOMES = ['no-moves', 'no-stage']
 const TRIGGER_KEY_LENGTH = 64
@@ -65,7 +65,7 @@ export class AnalysisService {
     private readonly reportsRepository: Repository<AnalysisReports>,
     @InjectQueue('analysis')
     private readonly queue: Queue<AnalysisJob>,
-  ) {}
+  ) { }
 
   async enqueue(submissionId: number) {
     try {

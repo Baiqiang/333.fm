@@ -753,7 +753,7 @@ interface CandidateGroup {
   merged: boolean
 }
 
-const MARKER_DEFINITION = /^\s*([@#%&$¥§^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
+const MARKER_DEFINITION = /^[ \t]*([@#%&$¥§^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
 
 /**
  * Apply `@ = moves` definitions at the markers written before them, and `^ = w` to the moves the marker is
@@ -775,6 +775,34 @@ function applyDefinitions(text: string): string {
     text = `${replaced}${after}`
   }
   return text
+}
+
+/**
+ * `block`, read with definitions applied, has a definition written between its lines, and the lines after it go
+ * past the stage reached before it: the moves defined belong to an earlier step, not to insertions in the finish.
+ */
+function definedInside(comment: string, block: SkeletonBlock): boolean {
+  const written = markBareReplacements(normalizeText(comment))
+  const definitions = written.split(/\r?\n/).map(r => MARKER_DEFINITION.test(r))
+  const rows = applyDefinitions(written).split(/\r?\n/).map(r => r.trim())
+  const raws = block.lines.map(l => l.raw)
+  for (let first = rows.lastIndexOf(raws[0]); first >= 0; first = first ? rows.lastIndexOf(raws[0], first - 1) : -1) {
+    const at = [first]
+    for (const raw of raws.slice(1)) {
+      const next = rows.indexOf(raw, at[at.length - 1] + 1)
+      if (next < 0)
+        break
+      at.push(next)
+    }
+    if (at.length < raws.length)
+      continue
+    return definitions.some((isDefinition, row) => {
+      const split = at.findIndex(r => r > row)
+      return isDefinition && split > 0
+        && Math.max(...block.lines.slice(split).map(l => l.stage)) > Math.max(...block.lines.slice(0, split).map(l => l.stage))
+    })
+  }
+  return false
 }
 
 /**
@@ -873,6 +901,30 @@ function blockAlgorithm(block: SkeletonBlock): Algorithm | null {
   return parseAlgorithm(closeParens(block.lines.map(l => l.moves).join(' ')))
 }
 
+/** Parallel moves in face order: `F B` and `B F` compare equal. */
+function sortParallel(moves: readonly string[]): string[] {
+  const out = [...moves]
+  for (let i = 1; i < out.length; i++) {
+    for (let j = i; j > 0 && AXIS_OF_FACE[out[j][0]] === AXIS_OF_FACE[out[j - 1][0]]
+      && FACE_NAMES.indexOf(out[j][0]) < FACE_NAMES.indexOf(out[j - 1][0]); j--)
+      [out[j - 1], out[j]] = [out[j], out[j - 1]]
+  }
+  return out
+}
+
+/**
+ * The block is the solution up to the order of parallel moves, and goes through at least three stages: the
+ * solution restated on one or two lines is not a skeleton.
+ */
+function isSolution(block: SkeletonBlock, solution: readonly string[]): boolean {
+  if (block.lines.filter((l, i) => l.stage > (i ? block.lines[i - 1].stage : 0)).length < 3)
+    return false
+  const tail = block.lines.flatMap(l => l.inverse).map(m => twistToString(invertTwist(stringToTwist(m)))).reverse()
+  const moves = sortParallel([...block.lines.flatMap(l => l.normal), ...tail])
+  const sorted = sortParallel(solution)
+  return moves.length === sorted.length && moves.every((m, i) => m === sorted[i])
+}
+
 function matchScore(block: SkeletonBlock, solution: readonly string[]): number {
   const normal = block.lines.flatMap(l => l.normal)
   const tail = block.lines.flatMap(l => l.inverse).map(m => twistToString(invertTwist(stringToTwist(m))))
@@ -912,11 +964,12 @@ function continues(a: SkeletonBlock, b: SkeletonBlock): boolean {
  */
 function pickMain(blocks: SkeletonBlock[], solution: readonly string[] | null): SkeletonBlock | null {
   let best: SkeletonBlock | null = null
-  let bestKey = [-1, -1, -1]
+  let bestKey = [-1, -1, -1, -1]
   for (const b of blocks) {
     const labeled = b.lines.filter(l => l.expected !== null).length
     const isSkeleton = b.lines.length >= 3 || (b.lines.length === 2 && labeled > 0) ? 1 : 0
-    const key = [isSkeleton, solution ? matchScore(b, solution) : 0, b.reached]
+    const exact = solution && isSolution(b, solution) ? 1 : 0
+    const key = [exact, isSkeleton, solution ? matchScore(b, solution) : 0, b.reached]
     const diff = key.findIndex((v, i) => v !== bestKey[i])
     if ((diff >= 0 && key[diff] > bestKey[diff]) || (diff < 0 && best && continues(best, b))) {
       best = b
@@ -1381,12 +1434,16 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
   // A replacement breaking the labels (`[...]` meant for later lines) loses to the text as written.
   let main = pickMain(candidates.filter(b => !b.replacements?.length || !b.mismatches.length), solutionMoves)
   // Insertions applied to an earlier step (`@ = U2` extending the DR); a finish leaving pieces stays a skeleton.
-  if (main && main.mismatches.some(i => i < main!.lines.length - 1)) {
+  // Without mismatches, only definitions written inside the skeleton, before the lines continuing from them.
+  if (main) {
     const labeled = (b: SkeletonBlock) => b.lines.filter(l => l.expected !== null).length
     const written = main
     const defined = replayCandidates(s, comment, true)
       .filter(b => !b.mismatches.length && b.reached >= written.reached && labeled(b) >= labeled(written) && b.lines[0].raw === written.lines[0].raw)
-    main = pickMain(defined, solutionMoves) ?? main
+    if (written.mismatches.some(i => i < written.lines.length - 1))
+      main = pickMain(defined, solutionMoves) ?? main
+    else
+      main = pickMain([written, ...defined.filter(b => definedInside(comment, b))], solutionMoves)
   }
   const repaired = !!main && repairedBlocks.has(main)
   const outcome = outcomeOf(main)
