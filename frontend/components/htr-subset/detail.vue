@@ -53,7 +53,7 @@ onUnmounted(() => scrollLock.value = false)
       <div class="sticky top-0 z-10 bg-white flex items-start justify-between gap-4 px-4 md:px-5 pt-3 pb-2 mb-2 border-b border-gray-100">
         <div class="min-w-0">
           <div class="font-poppins font-semibold text-xl">
-            {{ subset.name }}
+            {{ formatHtrSubset(subset.name) }}
             <span class="ml-1 text-sm font-normal text-gray-500">{{ subset.qt }}QT</span>
           </div>
           <div class="text-xs md:text-sm text-gray-500 tabular-nums">
@@ -124,7 +124,7 @@ onUnmounted(() => scrollLock.value = false)
             :class="t.qt < subset.qt ? 'border-green-500 text-green-700' : 'border-gray-300 text-gray-500'"
             @click="emit('select', t.name)"
           >
-            {{ t.qt < subset.qt ? '↓' : '↑' }} {{ t.name }} <span class="text-xs">{{ t.qt }}QT</span>
+            {{ t.qt < subset.qt ? '↓' : '↑' }} {{ formatHtrSubset(t.name) }} <span class="text-xs">{{ t.qt }}QT</span>
           </button>
         </div>
 

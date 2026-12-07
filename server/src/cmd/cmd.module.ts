@@ -4,8 +4,10 @@ import { ConfigModule } from '@nestjs/config'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies'
 
+import { AnalysisService } from '@/analysis/analysis.service'
 import configuration from '@/config/configuration'
 import { Algs } from '@/entities/algs.entity'
+import { AnalysisReports } from '@/entities/analysis-reports.entity'
 import { Attachments } from '@/entities/attachment.entity'
 import { Challenges } from '@/entities/challenges.entity'
 import { Comments } from '@/entities/comments.entity'
@@ -30,6 +32,7 @@ import { Notifications } from '@/entities/notifications.entity'
 import { RealInsertionFinders } from '@/entities/real-insertion-finders.entity'
 import { Results } from '@/entities/results.entity'
 import { Scrambles } from '@/entities/scrambles.entity'
+import { SubmissionAnalyses } from '@/entities/submission-analyses.entity'
 import { Submissions } from '@/entities/submissions.entity'
 import { UserActivities } from '@/entities/user-activities.entity'
 import { UserInsertionFinders } from '@/entities/user-insertion-finders.entity'
@@ -37,6 +40,7 @@ import { UserPoints } from '@/entities/user-points.entity'
 import { UserRoles } from '@/entities/user-roles.entity'
 import { Users } from '@/entities/users.entity'
 
+import { AnalysisCommand } from './analysis/analysis.command'
 import { CenterSolvedCommand } from './center-solved/center-solved.command'
 import { CenterSolvedCommandService } from './center-solved/center-solved.service'
 import { CmdService } from './cmd.service'
@@ -110,6 +114,8 @@ import { WcaService } from './wca/wca.service'
       DRTriggerGames,
       DRTriggerGameRounds,
       LeaveSliceCases,
+      SubmissionAnalyses,
+      AnalysisReports,
     ]),
     BullModule.forRoot({
       redis: {
@@ -120,9 +126,14 @@ import { WcaService } from './wca/wca.service'
     BullModule.registerQueue({
       name: 'endless',
     }),
+    BullModule.registerQueue({
+      name: 'analysis',
+    }),
   ],
   providers: [
     CmdService,
+    AnalysisService,
+    AnalysisCommand,
     CenterSolvedCommandService,
     CenterSolvedCommand,
     FiveGenCommandService,

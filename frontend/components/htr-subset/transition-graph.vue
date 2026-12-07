@@ -122,7 +122,7 @@ const edges = computed(() => {
     >
       <rect :x="n.x" :y="n.y" :width="layout.nodeW" :height="NODE_H" :fill="HTR_GROUP_STYLES[n.subset.group].hex" />
       <text :x="n.x + layout.nodeW / 2" :y="n.y + NODE_H / 2 + 4" text-anchor="middle" class="fill-white text-[12px] font-semibold">
-        {{ n.subset.name }}
+        {{ formatHtrSubset(n.subset.name) }}
       </text>
     </g>
   </svg>

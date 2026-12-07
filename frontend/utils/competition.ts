@@ -321,8 +321,13 @@ export function competitionPath(competition: Competition, scramble?: { number: n
   return sharedCompetitionPath(competition, scramble, submission)
 }
 
-export function competitionName(competition: Competition, scramble?: { number: number, roundNumber?: number }) {
-  const { t, locale } = useI18n()
+/** Pass `i18n` from `setup` when called from a computed: `useI18n()` only works at the top of `setup`. */
+export function competitionName(
+  competition: Competition,
+  scramble?: { number: number, roundNumber?: number },
+  i18n: Pick<ReturnType<typeof useI18n>, 't' | 'locale'> = useI18n(),
+) {
+  const { t, locale } = i18n
   const competitionIndex = competition.alias.split('-').pop()
   switch (competition.type) {
     case CompetitionType.WEEKLY:

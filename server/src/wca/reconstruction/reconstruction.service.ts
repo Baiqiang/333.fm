@@ -10,7 +10,11 @@ import { Repository } from 'typeorm'
 
 import { AttachmentService } from '@/attachment/attachment.service'
 import { CompetitionService } from '@/competition/competition.service'
-import { SubmitScrambleDto, SubmitWcaReconstructionDto, UpdateWcaReconstructionDescriptionDto } from '@/dtos/wca-reconstruction.dto'
+import {
+  SubmitScrambleDto,
+  SubmitWcaReconstructionDto,
+  UpdateWcaReconstructionDescriptionDto,
+} from '@/dtos/wca-reconstruction.dto'
 import {
   CompetitionFormat,
   CompetitionMode,

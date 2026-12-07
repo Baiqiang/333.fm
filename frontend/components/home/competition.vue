@@ -6,7 +6,8 @@ const props = defineProps<{
   wide?: boolean
   hideCube?: boolean
 }>()
-const name = computed(() => props.title ?? competitionName(props.competition))
+const i18n = useI18n()
+const name = computed(() => props.title ?? competitionName(props.competition, undefined, i18n))
 </script>
 
 <template>

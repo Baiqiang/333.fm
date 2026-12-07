@@ -1,8 +1,9 @@
+import { drCoordinate } from '@333fm/utils'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { createHash } from 'crypto'
 import { readdirSync, readFileSync } from 'fs'
-import { Algorithm } from 'insertionfinder'
+import { Algorithm, Cube } from 'insertionfinder'
 import { join } from 'path'
 import { Repository } from 'typeorm'
 
@@ -114,6 +115,47 @@ export class DRTriggerCommandService {
     }
 
     this.logger.log(`Done. Updated ${updated} triggers. eoBreaking: ${eoCount}, eoBreakingOnly: ${eoOnlyCount}`)
+  }
+
+  /** Fill `coord` from the inverse of each case's first solution. */
+  async backfillCoordinates() {
+    const batchSize = 5000
+    let lastId = 0
+    let updated = 0
+    let failed = 0
+    for (;;) {
+      const rows: { id: number; solutions: DRTriggerSolution[] | string }[] = await this.triggersRepository.query(
+        'SELECT id, solutions FROM dr_triggers WHERE id > ? ORDER BY id LIMIT ?',
+        [lastId, batchSize],
+      )
+      if (!rows.length) break
+      lastId = rows[rows.length - 1].id
+      const values: [number, number][] = []
+      for (const row of rows) {
+        const solutions = typeof row.solutions === 'string' ? JSON.parse(row.solutions) : row.solutions
+        const solution = solutions[0]?.solution
+        if (!solution) {
+          failed++
+          continue
+        }
+        const cube = new Cube()
+        cube.twist(new Algorithm(solution))
+        cube.inverse()
+        values.push([row.id, drCoordinate(cube)])
+      }
+      if (values.length) {
+        await this.triggersRepository.query(
+          `UPDATE dr_triggers SET coord = CASE id ${values.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (?)`,
+          [...values.flat(), values.map(v => v[0])],
+        )
+      }
+      updated += values.length
+      this.logger.log(`Updated ${updated} (last id ${lastId})`)
+    }
+    const [{ distinctCoords }] = await this.triggersRepository.query(
+      'SELECT COUNT(DISTINCT coord) distinctCoords FROM dr_triggers',
+    )
+    this.logger.log(`Done. Updated ${updated}, without solution ${failed}, distinct coordinates ${distinctCoords}`)
   }
 
   async reset() {
@@ -310,11 +352,7 @@ export class DRTriggerCommandService {
     this.logger.log(`Found ${groups.length} symmetry groups`)
 
     // Reset all representatives
-    await this.triggersRepository
-      .createQueryBuilder()
-      .update()
-      .set({ isSymmetryRepresentative: false })
-      .execute()
+    await this.triggersRepository.createQueryBuilder().update().set({ isSymmetryRepresentative: false }).execute()
 
     const scoreSolution = (solution: string): number => {
       return solution

@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer'
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator'
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator'
 
 import { CompetitionType } from '@/entities/competitions.entity'
 
@@ -43,13 +43,11 @@ export class SearchSubmissionsDto extends PaginationDto {
   @IsString()
   endDate?: string
 
+  /** Only submissions with a step analysis. */
   @IsOptional()
-  @IsString()
-  sortBy?: 'moves' | 'createdAt'
-
-  @IsOptional()
-  @IsString()
-  sortOrder?: 'ASC' | 'DESC'
+  @IsBoolean()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  analyzed?: boolean
 }
 
 export class SearchScramblesDto extends PaginationDto {

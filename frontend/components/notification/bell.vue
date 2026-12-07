@@ -108,7 +108,7 @@ if (user.signedIn) {
 
 <template>
   <div v-if="user.signedIn" ref="bellRef" class="md:relative">
-    <button class="nav px-1! relative" @click="toggleDropdown">
+    <button class="nav px-1! relative flex items-center" @click="toggleDropdown">
       <Icon name="mdi:bell-outline" size="20" />
       <span
         v-if="unreadCount > 0"

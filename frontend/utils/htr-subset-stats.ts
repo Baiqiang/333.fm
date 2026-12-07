@@ -1,6 +1,9 @@
 import type { DRCosetInfo, NISSSolution } from './htr-coset'
+import { HTR_SUBSET_DEFS, HTR_SUBSET_GROUPS, htrSubsetOf } from '@333fm/utils'
 import { getDRCosetInfo, getHTRCosetTable } from './htr-coset'
 import { HTR_NISS_DISTANCES, HTR_NISS_SAMPLES_PER_COSET } from './htr-niss-data'
+
+export { formatHtrSubset } from '@333fm/utils'
 
 /** DR-UD states: 8! corners × 8! U/D edges × 4! E-slice edges, halved by parity. */
 export const DR_STATE_COUNT = 40320 * 40320 * 24 / 2
@@ -41,26 +44,9 @@ export interface HTRSubsetGroupStat {
   subsets: HTRSubsetStat[]
 }
 
-interface SubsetDef {
-  name: string
-  group: string
-  qt: number
-  members: string[]
-  edgeBuckets: number[][]
-}
+const SUBSET_DEFS = HTR_SUBSET_DEFS
 
-const ALL_EDGES = [[0], [2], [4], [6], [8]]
-const MERGED_EDGES = [[0, 8], [2, 6], [4]]
-
-const SUBSET_DEFS: SubsetDef[] = [
-  ...[0, 3, 4].map(qt => ({ name: `0c${qt}/8c${qt}`, group: '0c/8c', qt, members: [`0c${qt}`, `8c${qt}`], edgeBuckets: ALL_EDGES })),
-  ...[3, 4, 5].map(qt => ({ name: `2c${qt}/6c${qt}`, group: '2c/6c', qt, members: [`2c${qt}`, `6c${qt}`], edgeBuckets: ALL_EDGES })),
-  ...[1, 2].map(qt => ({ name: `4a${qt}`, group: '4a', qt, members: [`4a${qt}`], edgeBuckets: MERGED_EDGES })),
-  ...[2, 5].map(qt => ({ name: `4b${qt}`, group: '4b', qt, members: [`4b${qt}`], edgeBuckets: MERGED_EDGES })),
-  ...[3, 4].map(qt => ({ name: `4c${qt}`, group: '4c', qt, members: [`4a${qt}`, `4b${qt}`], edgeBuckets: MERGED_EDGES })),
-]
-
-export const HTR_SUBSET_GROUPS = ['0c/8c', '2c/6c', '4a', '4b', '4c']
+export { HTR_SUBSET_GROUPS }
 
 export const HTR_GROUP_STYLES: Record<string, { bg: string, border: string, hex: string }> = {
   '0c/8c': { bg: 'bg-sky-500', border: 'border-sky-500', hex: '#0ea5e9' },
@@ -72,15 +58,8 @@ export const HTR_GROUP_STYLES: Record<string, { bg: string, border: string, hex:
 
 const DEF_OF_RAW = new Map(SUBSET_DEFS.flatMap(def => def.members.map(m => [m, def])))
 
-/** xc ye = (8-x)c (8-y)e: 6c/8c cases are bucketed by the bad edges of their 2c/0c counterpart. */
-function canonicalBadEdges(rawSubset: string, badEdges: number) {
-  return rawSubset.startsWith('6c') || rawSubset.startsWith('8c') ? 8 - badEdges : badEdges
-}
-
 function edgeBucketOf(rawSubset: string, badEdges: number) {
-  const def = DEF_OF_RAW.get(rawSubset)!
-  const edges = canonicalBadEdges(rawSubset, badEdges)
-  return { def, bucket: def.edgeBuckets.findIndex(b => b.includes(edges)) }
+  return htrSubsetOf(rawSubset, badEdges)!
 }
 
 function addDistance(list: number[], distance: number) {

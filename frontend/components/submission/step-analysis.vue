@@ -1,0 +1,299 @@
+<script setup lang="ts">
+const props = defineProps<{
+  analysis: SubmissionAnalysis
+}>()
+const { t } = useI18n()
+const user = useUser()
+const showDetails = ref(false)
+
+const reportDialog = useConfirmDialog()
+const reportNote = ref('')
+const reporting = ref(false)
+const reported = ref(false)
+const reportError = ref('')
+async function report() {
+  reporting.value = true
+  reportError.value = ''
+  try {
+    await useClientApi(`/analysis/${props.analysis.submissionId}/report`, {
+      method: 'POST',
+      body: { note: reportNote.value },
+    })
+    reported.value = true
+    reportDialog.confirm()
+  }
+  catch (e: any) {
+    reportError.value = e?.data?.message || e.message
+  }
+  finally {
+    reporting.value = false
+  }
+}
+
+const htrStepMoves = computed(() => {
+  const { htrMoves, drMoves } = props.analysis
+  return htrMoves !== null && drMoves !== null ? htrMoves - drMoves : null
+})
+const drFromEo = computed(() => {
+  const { drMoves, eoMoves } = props.analysis
+  return drMoves !== null && eoMoves !== null ? drMoves - eoMoves : null
+})
+const afterDR = computed(() => {
+  const { finalMoves, drMoves, steps } = props.analysis
+  // Without a recognized step after DR, the written DR may not be the one the solution uses.
+  if (!steps.some(s => s.kind === 'htr' || s.kind === 'finish'))
+    return null
+  return finalMoves !== null && drMoves !== null && props.analysis.outcome !== 'dr-merged' ? finalMoves - drMoves : null
+})
+
+/** Optimal move count of a step and whether the user matched it. */
+function optimalOf(step: AnalysisStep): { optimal: number, matched: boolean } | null {
+  const a = props.analysis
+  let user: number | null = step.moves
+  let optimal: number | null = null
+  if (step.kind === 'dr') {
+    user = drFromEo.value
+    optimal = a.optimalEoDr
+  }
+  else if (step.kind === 'htr') {
+    user = htrStepMoves.value
+    optimal = a.optimalHtrNiss !== null && a.optimalHtr !== null ? Math.min(a.optimalHtr, a.optimalHtrNiss) : a.optimalHtr
+  }
+  else if (step.kind === 'finish' && a.outcome === 'full') {
+    // Count the finish from the final solution, where cancellations with earlier steps are applied.
+    if (a.finalMoves !== null)
+      user = a.finalMoves - (step.total - step.moves + (step.cancelled ?? 0))
+    optimal = a.htrMoves !== null ? a.optimalHtrFinish : a.optimalDrFinishFree ?? a.optimalDrFinish
+  }
+  if (optimal === null || user === null)
+    return null
+  return { optimal, matched: user <= optimal }
+}
+
+const switches = computed(() => {
+  const a = props.analysis
+  return [
+    { stage: 'eo', drm: a.eoSwitchDrm, arm: a.eoSwitchArm },
+    { stage: 'rzp', drm: a.rzpSwitchDrm, arm: a.rzpSwitchArm },
+  ].filter((s): s is { stage: string, drm: string, arm: string } => !!s.drm && !!s.arm)
+})
+const steps = computed(() => props.analysis.steps.map((step) => {
+  const slices = leftSlices(step.detail)
+  return { ...step, optimal: optimalOf(step), slices, offDR: !!slices && slicesOffDR(slices, props.analysis.drAxis) }
+}))
+const chips = computed(() => props.analysis.outcome === 'block-building' ? steps.value.filter(s => s.kind === 'eo') : steps.value)
+const solutions = computed(() => {
+  const s = props.analysis.optimalSolutions ?? {}
+  const a = props.analysis
+  const drOptimal = a.optimalEoDr !== null && drFromEo.value !== null && drFromEo.value > a.optimalEoDr
+  return [
+    { key: 'dr', label: t('analysis.solutions.dr'), moves: drOptimal ? s.dr : undefined, length: a.optimalEoDr },
+    { key: 'htr', label: t('analysis.solutions.htr'), moves: s.htr, length: a.optimalHtr },
+    { key: 'htrNiss', label: t('analysis.solutions.htrNiss'), moves: a.optimalHtrNiss !== a.optimalHtr ? s.htrNiss : undefined, length: a.optimalHtrNiss },
+    { key: 'htrFinish', label: t('analysis.solutions.htrFinish'), moves: s.htrFinish, length: a.optimalHtrFinish },
+    { key: 'drFinish', label: t('analysis.solutions.drFinish'), moves: s.drFinish, length: a.optimalDrFinish },
+    { key: 'drFinishFree', label: t('analysis.solutions.drFinishFree'), moves: s.drFinishFree, length: a.optimalDrFinishFree },
+  ].filter(x => x.moves)
+})
+</script>
+
+<template>
+  <div class="text-xs my-1">
+    <div class="flex flex-wrap items-center gap-1">
+      <NuxtLink
+        v-if="analysis.outcome === 'block-building'"
+        :to="analysisSearchLink('type', analysis.outcome)"
+        class="px-1.5 py-0.5 font-medium bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-200"
+      >
+        {{ $t('analysis.outcomes.block-building') }}
+      </NuxtLink>
+      <span
+        v-for="(step, i) in chips"
+        :key="i"
+        class="px-1.5 py-0.5 font-medium"
+        :class="step.offDR ? OFF_DR_SLICE_CLASS : ANALYSIS_STEP_CLASSES[step.kind]"
+        :title="step.label"
+      >
+        {{ step.kind === 'finish' && step.detail ? step.detail : [$t(`analysis.steps.${step.kind}`), step.detail].filter(Boolean).join(' ') }}
+        {{ step.moves }}<span class="opacity-60">{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }}</span>
+        <template v-if="step.optimal">
+          <Icon v-if="step.optimal.matched" name="heroicons:check-16-solid" class="text-green-600 align-[-2px]" size="12" />
+          <span v-else class="text-orange-600 dark:text-orange-400">({{ $t('analysis.optimal', { n: step.optimal.optimal }) }})</span>
+        </template>
+      </span>
+      <NuxtLink
+        v-if="analysis.trigger && analysis.triggerKey"
+        :to="analysisSearchLink('trigger', analysis.triggerKey)"
+        class="relative px-1.5 py-0.5 border border-indigo-300 text-indigo-600 dark:text-indigo-300 font-mono hover:bg-indigo-50 dark:hover:bg-indigo-950"
+        :title="$t('analysis.searchTrigger')"
+      >
+        {{ formatAnalysisMoves(analysis.trigger.side === 'normal' ? analysis.trigger.moves : '', analysis.trigger.side === 'inverse' ? analysis.trigger.moves : '') }}
+      </NuxtLink>
+      <span
+        v-if="analysis.rzp"
+        class="inline-flex items-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 divide-x divide-gray-200 dark:divide-gray-700"
+      >
+        <NuxtLink
+          :to="analysisSearchLink('drm', analysis.rzp)"
+          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          :title="$t('analysis.drm')"
+        >
+          {{ analysis.rzp }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="analysis.arm"
+          :to="analysisSearchLink('drm', analysis.rzp, { arm: armQuery(analysis.arm) })"
+          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          :title="$t('analysis.arm')"
+        >
+          {{ formatArm(analysis.arm) }}
+        </NuxtLink>
+      </span>
+      <span
+        v-if="analysis.rzpSwitchDrm"
+        class="inline-flex items-center text-orange-600 dark:text-orange-400 border border-orange-400 dark:border-orange-600 divide-x divide-orange-300 dark:divide-orange-700"
+      >
+        <NuxtLink
+          :to="analysisSearchLink('switch', 'rzp', { sdrm: analysis.rzpSwitchDrm })"
+          class="px-1.5 py-0.5 hover:bg-orange-50 dark:hover:bg-orange-950"
+          :title="`${$t('analysis.switch.rzp')} · ${$t('analysis.drm')}`"
+        >
+          {{ analysis.rzpSwitchDrm }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="analysis.rzpSwitchArm"
+          :to="analysisSearchLink('switch', 'rzp', { sdrm: analysis.rzpSwitchDrm, sarm: armQuery(analysis.rzpSwitchArm) })"
+          class="px-1.5 py-0.5 hover:bg-orange-50 dark:hover:bg-orange-950"
+          :title="`${$t('analysis.switch.rzp')} · ${$t('analysis.arm')}`"
+        >
+          {{ formatArm(analysis.rzpSwitchArm) }}
+        </NuxtLink>
+      </span>
+      <span
+        v-if="analysis.htrSubset"
+        class="inline-flex items-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700"
+      >
+        <NuxtLink
+          v-if="analysis.htrSubset"
+          :to="{ path: '/tools/htr-subset-stats', query: { subset: analysis.htrSubset } }"
+          class="px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600"
+          :title="$t('analysis.subset')"
+        >
+          {{ analysis.drEdges !== null ? `${formatHtrSubset(analysis.htrSubset)} ${analysis.drEdges}e` : formatHtrSubset(analysis.htrSubset) }}
+        </NuxtLink>
+      </span>
+      <button class="text-indigo-500 px-1" @click="showDetails = !showDetails">
+        {{ $t('analysis.details') }}
+        <Icon :name="showDetails ? 'solar:alt-arrow-up-bold' : 'solar:alt-arrow-down-bold'" size="12" />
+      </button>
+    </div>
+    <TransitionHeight>
+      <div v-if="showDetails" class="mt-1 space-y-1 border-l-2 border-indigo-200 dark:border-indigo-800 pl-2">
+        <div v-for="(step, i) in steps" :key="i" class="font-mono">
+          {{ formatAnalysisMoves(step.normal, step.inverse) }}
+          <span class="text-gray-400">//{{ step.unsolved ? step.detail ?? '' : `${step.kind === 'dr' && analysis.outcome === 'dr-merged' ? analysisStepComment('htr', null) : analysisStepComment(step.kind, step.kind === 'eo' ? analysis.eoAxis : analysis.drAxis)}${step.detail ? ` ${step.detail}` : ''}` }} ({{ step.moves }}{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }})</span>
+        </div>
+        <div v-for="(r, i) in analysis.replacements ?? []" :key="`r${i}`" class="font-mono text-gray-600 dark:text-gray-400">
+          <span class="font-sans">{{ $t('analysis.replacement') }}</span> [{{ r.from }}] → {{ r.to }}
+        </div>
+        <div v-if="switches.length" class="flex flex-wrap gap-x-3">
+          <NuxtLink
+            v-for="sw in switches"
+            :key="sw.stage"
+            :to="analysisSearchLink('switch', sw.stage, { sdrm: sw.drm, sarm: armQuery(sw.arm) })"
+            class="text-amber-700 dark:text-amber-300 hover:underline"
+            :title="$t('analysis.switchTitle')"
+          >
+            {{ $t(`analysis.switch.${sw.stage}`) }} · {{ sw.drm }} {{ formatArm(sw.arm) }}
+          </NuxtLink>
+        </div>
+        <div v-if="analysis.drStepMoves !== null && analysis.optimalDr !== null" class="text-gray-600 dark:text-gray-400">
+          {{ $t('analysis.afterRzp', { moves: analysis.drStepMoves, optimal: analysis.optimalDr }) }}
+        </div>
+        <div v-if="afterDR !== null && analysis.optimalDrFinish !== null" class="text-gray-600 dark:text-gray-400">
+          <template v-if="analysis.optimalDrFinishFree !== null">
+            {{ $t('analysis.afterDRFree', { moves: afterDR, optimal: analysis.optimalDrFinishFree, inDR: analysis.optimalDrFinish }) }}
+          </template>
+          <template v-else>
+            {{ $t('analysis.afterDR', { moves: afterDR, optimal: analysis.optimalDrFinish }) }}
+          </template>
+        </div>
+        <template v-if="solutions.length">
+          <div class="text-gray-500 pt-1">
+            {{ $t('analysis.optimalSolutions') }}
+          </div>
+          <div v-for="s in solutions" :key="s.key" class="flex gap-2">
+            <span class="shrink-0 text-gray-500">{{ s.label }} ({{ s.length }})</span>
+            <span class="font-mono">{{ s.moves }}</span>
+          </div>
+        </template>
+        <div v-if="analysis.repaired" class="text-yellow-600">
+          {{ $t('analysis.repaired') }}
+        </div>
+        <div class="text-gray-400">
+          {{ $t(`analysis.outcomes.${analysis.outcome}`) }}
+          <template v-if="analysis.eoAxis">
+            · EO {{ analysis.eoAxis }}
+          </template>
+          <template v-if="analysis.drAxis">
+            · DR {{ analysis.drAxis }}
+          </template>
+          <template v-if="analysis.drQt !== null">
+            · {{ analysis.drQt }}QT
+          </template>
+        </div>
+        <div v-if="analysis.submissionId">
+          <span v-if="reported" class="text-green-600 dark:text-green-400">
+            {{ $t('analysis.report.done') }}
+          </span>
+          <button v-else class="text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 inline-flex items-center gap-0.5" @click="reportDialog.reveal()">
+            <Icon name="heroicons:flag" size="12" />
+            {{ $t('analysis.report.button') }}
+          </button>
+        </div>
+      </div>
+    </TransitionHeight>
+    <Teleport to="body">
+      <Modal v-if="reportDialog.isRevealed.value && !user.signedIn" :cancel="reportDialog.cancel">
+        <div class="mb-4">
+          {{ $t('analysis.report.signIn') }}
+        </div>
+        <div class="flex gap-2 justify-end">
+          <button class="bg-gray-200 hover:bg-gray-300 cursor-pointer px-2 py-1" @click="reportDialog.cancel()">
+            {{ $t('form.cancel') }}
+          </button>
+          <NuxtLink to="/sign-in" class="bg-indigo-500 hover:bg-indigo-500/90 text-white px-2 py-1">
+            {{ $t('header.signIn') }}
+          </NuxtLink>
+        </div>
+      </Modal>
+      <Modal v-else-if="reportDialog.isRevealed.value" :cancel="reportDialog.cancel">
+        <div class="mb-3">
+          {{ $t('analysis.report.confirm') }}
+        </div>
+        <textarea
+          v-model="reportNote"
+          maxlength="500"
+          rows="3"
+          class="block w-full shadow-sm border-gray-300 text-sm focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+          :placeholder="$t('analysis.report.note')"
+        />
+        <div v-if="reportError" class="text-red-500 text-sm mt-2">
+          {{ reportError }}
+        </div>
+        <div class="flex gap-2 justify-end mt-4">
+          <button class="bg-gray-200 hover:bg-gray-300 cursor-pointer px-2 py-1" @click="reportDialog.cancel()">
+            {{ $t('form.cancel') }}
+          </button>
+          <button
+            class="bg-orange-500 hover:bg-orange-500/90 text-white cursor-pointer px-2 py-1 disabled:opacity-50"
+            :disabled="reporting"
+            @click="report"
+          >
+            {{ $t('analysis.report.submit') }}
+          </button>
+        </div>
+      </Modal>
+    </Teleport>
+  </div>
+</template>

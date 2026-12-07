@@ -36,3 +36,6 @@ lerna-debug.log*
 
 .env
 uploads
+
+# Local scratch scripts
+/scripts

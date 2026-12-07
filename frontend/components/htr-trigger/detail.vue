@@ -50,7 +50,7 @@ onUnmounted(() => scrollLock.value = false)
       <div class="sticky top-0 z-10 bg-white flex items-start justify-between gap-4 px-4 md:px-5 pt-3 pb-2 mb-2 border-b border-gray-100">
         <div class="min-w-0">
           <div class="font-poppins font-semibold text-xl">
-            {{ trigger.name }}
+            {{ formatHtrSubset(trigger.name) }}
             <span class="ml-1 text-sm font-normal text-gray-500">{{ trigger.qt }}QT</span>
           </div>
           <NuxtLink

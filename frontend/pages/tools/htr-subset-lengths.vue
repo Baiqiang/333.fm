@@ -150,7 +150,7 @@ function chipClass(active: boolean) {
           @click="groups = toggled(groups, g)"
         >
           <span class="inline-block w-2 h-2 rounded-full mr-1" :class="HTR_GROUP_STYLES[g].bg" />
-          {{ g }}
+          {{ formatHtrSubset(g) }}
         </button>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -254,7 +254,7 @@ function chipClass(active: boolean) {
               <div class="flex items-center gap-2">
                 <HtrTriggerCube :trigger="r.trigger" class="w-14 h-16 shrink-0" />
                 <span class="inline-block w-2 h-2 rounded-full shrink-0" :class="HTR_GROUP_STYLES[r.group].bg" />
-                <span class="font-semibold">{{ r.name }}</span>
+                <span class="font-semibold">{{ formatHtrSubset(r.name) }}</span>
                 <span class="text-xs text-gray-500">{{ r.qt }}QT</span>
               </div>
             </td>
@@ -289,7 +289,7 @@ function chipClass(active: boolean) {
         @click="selectedName = r.name"
       >
         <div class="flex items-baseline justify-between gap-2">
-          <span class="font-poppins font-semibold">{{ r.name }}</span>
+          <span class="font-poppins font-semibold">{{ formatHtrSubset(r.name) }}</span>
           <span class="text-xs text-gray-500">{{ r.qt }}QT</span>
         </div>
         <HtrTriggerCube :trigger="r.trigger" class="w-24 h-28 mx-auto my-2" />

@@ -17,6 +17,11 @@ export class SearchController {
     return this.searchService.searchSubmissions(dto)
   }
 
+  @Get('submissions/facets')
+  submissionFacets(@Query() dto: SearchSubmissionsDto) {
+    return this.searchService.submissionFacets(dto)
+  }
+
   @Get('scrambles')
   searchScrambles(@Query() dto: SearchScramblesDto) {
     return this.searchService.searchScrambles(dto)

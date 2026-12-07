@@ -9,7 +9,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 
-import { ColumnNumericTransformer } from '@/utils'
+import { ColumnNumericTransformer } from '@/utils/column-numeric-transformer'
 
 import { Competitions } from './competitions.entity'
 import { LeagueSeasons } from './league-seasons.entity'

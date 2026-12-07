@@ -1,7 +1,6 @@
-import * as readline from 'readline'
-
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm'
+import * as readline from 'readline'
 import { DataSource, Repository } from 'typeorm'
 
 import { Role } from '@/auth/enums/role.enum'

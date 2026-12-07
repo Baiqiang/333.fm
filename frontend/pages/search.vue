@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import type { SearchFacet } from '@333fm/utils'
+import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, removeQueryFilters } from '@333fm/utils'
+
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
 const query = ref((route.query.q as string) || '')
-const mode = ref<'simple' | 'advanced'>(route.query.mode === 'advanced' ? 'advanced' : 'simple')
+const hasStepFilters = (q: string) => Object.keys(extractAnalysisFilters(q).filters).length > 0
+const mode = ref<'simple' | 'advanced'>(route.query.mode === 'advanced' || hasStepFilters(query.value) ? 'advanced' : 'simple')
 const advancedTab = ref<'submissions' | 'scrambles' | 'competitions'>(
   (['submissions', 'scrambles', 'competitions'] as const).includes(route.query.tab as any)
     ? (route.query.tab as 'submissions' | 'scrambles' | 'competitions')
@@ -34,8 +38,87 @@ const maxMoves = ref<number | undefined>(route.query.maxMoves ? Number(route.que
 const startDate = ref((route.query.startDate as string) || '')
 const endDate = ref((route.query.endDate as string) || '')
 const competitionType = ref<number | undefined>(route.query.type !== undefined ? Number(route.query.type) : undefined)
-const sortBy = ref<'moves' | 'createdAt'>((route.query.sortBy as any) === 'moves' ? 'moves' : 'createdAt')
-const sortOrder = ref<'ASC' | 'DESC'>((route.query.sortOrder as any) === 'ASC' ? 'ASC' : 'DESC')
+const analyzedOnly = ref(route.query.analyzed === '1')
+const facets = ref<AnalysisFacets | null>(null)
+const facetGroups = computed(() => {
+  if (!facets.value)
+    return []
+  const f = facets.value
+  const { filters } = extractAnalysisFilters(query.value)
+  const facet = (name: SearchFacet, items: AnalysisFacet[], format: (v: string) => string, active: string | undefined) =>
+    // A selected value outside the top values (or filtering everything out) stays visible to unselect it.
+    (active && !items.some(i => i.value === active) ? [{ value: active, count: f.total }, ...items] : items)
+      .map(i => ({ facet: name, value: i.value, count: i.count, label: format(i.value), active: i.value === active }))
+  const groups = [
+    { key: 'outcome', label: t('search.facets.outcome'), items: facet('outcome', f.outcome, v => t(`analysis.outcomes.${v}`), filters.outcome) },
+    { key: 'subset', label: t('search.facets.subset'), items: facet('subset', f.subset, formatHtrSubset, filters.subset && (f.subset.find(i => i.value.split('/').includes(filters.subset!))?.value ?? filters.subset)) },
+    { key: 'rzp', label: t('search.facets.rzp'), items: facet('rzp', f.rzp, v => v, countFilterValue(filters.rzp, false)) },
+    { key: 'arm', label: t('search.facets.arm'), items: facet('arm', f.arm, armQuery, countFilterValue(filters.arm, true)) },
+    {
+      key: 'niss',
+      label: t('search.facets.switch'),
+      items: [
+        ...facet('eoNiss', f.eoNiss ?? [], () => t('analysis.eoNiss'), filters.eoNiss ? 'yes' : undefined),
+        ...facet('switch', f.switch, v => t(`analysis.switch.${v}`), filters.switch),
+      ],
+    },
+    { key: 'trigger', label: t('search.facets.trigger'), items: facet('trigger', f.trigger, v => v, f.trigger.find(i => filters.trigger?.includes(i.value))?.value ?? filters.trigger?.[0]) },
+  ]
+  return groups.filter(g => g.items.length > 0)
+})
+const invalidFilters = computed(() => extractAnalysisFilters(query.value).invalid)
+
+/** The `user:` filter of the query, edited by the solver field. */
+const player = computed({
+  get: () => extractAnalysisFilters(query.value).filters.user ?? '',
+  set: (name: string) => {
+    const rest = removeQueryFilters(query.value, ['user'])
+    query.value = name.trim() ? setQueryFilter(rest, 'user', name.trim()) : rest
+  },
+})
+
+/** `key:value` filters written in the query, removable one by one. */
+const activeFilters = computed(() => {
+  const invalid = new Set(invalidFilters.value)
+  return [...query.value.matchAll(/(?<!\S)([a-z]+):(?:"[^"]*"|\S+)/gi)]
+    .filter(m => (ANALYSIS_FILTER_KEYS as readonly string[]).includes(m[1].toLowerCase()) && !invalid.has(m[0]))
+    .map(m => m[0])
+})
+
+function removeFilter(token: string) {
+  query.value = query.value.replace(token, ' ').replace(/\s+/g, ' ').trim()
+  doAdvancedSubmissionSearch()
+}
+
+function clearFilters() {
+  query.value = removeQueryFilters(query.value, ANALYSIS_FILTER_KEYS)
+  doAdvancedSubmissionSearch()
+}
+
+const showSyntax = ref(false)
+const SYNTAX_EXAMPLES = [
+  { key: 'user', example: 'user:"Name"' },
+  { key: 'trigger', example: 'trigger:"R U R"' },
+  { key: 'drm', example: 'drm:4c4e' },
+  { key: 'sdrm', example: 'sdrm:4c2e' },
+  { key: 'arm', example: 'arm:2c1e' },
+  { key: 'sarm', example: 'sarm:2c1e' },
+  { key: 'switch', example: 'switch:eo' },
+  { key: 'subset', example: 'subset:4a2' },
+  { key: 'corners', example: 'corners:4b2' },
+  { key: 'edges', example: 'edges:<=4' },
+  { key: 'qt', example: 'qt:3' },
+  { key: 'type', example: 'type:full' },
+  { key: 'steps', example: 'dr:<=10' },
+  { key: 'optimal', example: 'optimal:dr,htr' },
+  { key: 'niss', example: 'niss:yes' },
+  { key: 'eoniss', example: 'eoniss:yes' },
+]
+
+function addExample(example: string) {
+  const [key] = example.split(':')
+  query.value = `${removeQueryFilters(query.value, [key])} ${example}`.trim()
+}
 
 const competitionTypes = [
   { value: undefined, label: t('common.all') },
@@ -63,10 +146,8 @@ function buildQuery(extra: Record<string, any> = {}) {
         q.minMoves = String(minMoves.value)
       if (maxMoves.value !== undefined && maxMoves.value !== null)
         q.maxMoves = String(maxMoves.value)
-      if (sortBy.value !== 'createdAt')
-        q.sortBy = sortBy.value
-      if (sortOrder.value !== 'DESC')
-        q.sortOrder = sortOrder.value
+      if (analyzedOnly.value)
+        q.analyzed = '1'
     }
     if (advancedTab.value === 'competitions' && competitionType.value !== undefined)
       q.type = String(competitionType.value)
@@ -110,14 +191,19 @@ async function doAdvancedSubmissionSearch(page = 1) {
       params.startDate = startDate.value
     if (endDate.value)
       params.endDate = endDate.value
-    params.sortBy = sortBy.value
-    params.sortOrder = sortOrder.value
+    if (analyzedOnly.value)
+      params.analyzed = true
 
-    const { data } = await useApi<Pagination<Submission>>('/search/submissions', { params })
+    const withFacets = analyzedOnly.value || hasStepFilters(query.value)
+    const [{ data }, facetData] = await Promise.all([
+      useApi<Pagination<Submission>>('/search/submissions', { params }),
+      withFacets ? useApi<AnalysisFacets>('/search/submissions/facets', { params }).then(r => r.data.value) : null,
+    ])
     if (data.value) {
       advSubmissions.value = data.value.items
       advSubmissionsMeta.value = data.value.meta
     }
+    facets.value = facetData ?? null
   }
   finally {
     advLoading.value = false
@@ -173,10 +259,20 @@ async function doAdvancedCompetitionSearch(page = 1) {
 }
 
 function handleSearch() {
-  if (mode.value === 'simple')
+  if (mode.value === 'simple' && hasStepFilters(query.value))
+    switchToAdvanced('submissions')
+  else if (mode.value === 'simple')
     doSimpleSearch()
   else
     doAdvancedSearch()
+}
+
+/** Select a facet value, replacing the facet's filter, or unselect it when already selected. */
+function toggleFacet(name: SearchFacet, value: string, active: boolean) {
+  const keys = FACET_FILTER_KEYS[name]
+  const rest = removeQueryFilters(query.value, keys)
+  query.value = active ? rest : setQueryFilter(rest, keys[0], name === 'arm' ? armQuery(value) : value)
+  doAdvancedSubmissionSearch()
 }
 
 function doAdvancedSearch(page = 1) {
@@ -207,12 +303,6 @@ function setAdvancedTab(tab: 'submissions' | 'scrambles' | 'competitions') {
   doAdvancedSearch()
 }
 
-function setSort(by: 'moves' | 'createdAt', order: 'ASC' | 'DESC') {
-  sortBy.value = by
-  sortOrder.value = order
-  doAdvancedSubmissionSearch()
-}
-
 const hasSimpleResults = computed(() => {
   const r = simpleResults.value
   return r.users.length > 0 || r.submissions.length > 0 || r.scrambles.length > 0 || r.competitions.length > 0
@@ -235,32 +325,55 @@ useSeoMeta({ title: t('search.title') })
       {{ $t('search.title') }}
     </h1>
 
-    <form class="flex gap-2 mb-2" @submit.prevent="handleSearch">
-      <input
-        v-model="query"
-        type="text"
-        class="flex-1 block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
-        :placeholder="$t('search.placeholder')"
-      >
-      <button type="submit" class="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2 shadow-md hover:shadow-lg transition-all duration-200">
-        <Icon name="heroicons:magnifying-glass" size="20" />
+    <form class="flex mb-2 shadow-sm" @submit.prevent="handleSearch">
+      <div class="relative flex-1">
+        <Icon name="heroicons:magnifying-glass" size="18" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          v-model="query"
+          type="text"
+          class="block w-full h-11 pl-10 border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+          :placeholder="$t('search.placeholder')"
+        >
+      </div>
+      <button type="submit" class="h-11 px-6 bg-indigo-500 hover:bg-indigo-600 text-white font-medium transition-colors">
+        {{ $t('search.title') }}
       </button>
     </form>
-    <p class="text-sm text-gray-500 mb-6">
-      {{ $t('search.quoteHint') }}
+    <div class="flex flex-wrap items-center gap-x-3 text-xs text-gray-500 mb-1">
+      <span>{{ $t('search.quoteHint') }}</span>
+      <button class="text-indigo-500 hover:text-indigo-700" @click="showSyntax = !showSyntax">
+        {{ $t('search.syntax') }}
+        <Icon :name="showSyntax ? 'solar:alt-arrow-up-bold' : 'solar:alt-arrow-down-bold'" size="10" />
+      </button>
+    </div>
+    <TransitionExpand>
+      <div v-if="showSyntax" class="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-3 mt-1">
+        <button
+          v-for="item in SYNTAX_EXAMPLES"
+          :key="item.key"
+          class="flex items-baseline gap-2 text-left hover:bg-indigo-50 dark:hover:bg-indigo-950 px-1"
+          @click="addExample(item.example)"
+        >
+          <code class="text-indigo-600 dark:text-indigo-300 shrink-0">{{ item.example }}</code>
+          <span class="text-gray-500">{{ $t(`search.syntaxHelp.${item.key}`) }}</span>
+        </button>
+      </div>
+    </TransitionExpand>
+    <p v-if="invalidFilters.length" class="text-sm text-orange-600 mt-1">
+      {{ $t('search.invalidFilters', { filters: invalidFilters.join(' ') }) }}
     </p>
 
-    <div class="flex gap-2 mb-6 border-b border-gray-300">
+    <div class="flex gap-2 mt-4 mb-4 border-b border-gray-200 dark:border-gray-800">
       <button
-        class="px-4 py-2 font-medium transition-colors duration-200"
-        :class="mode === 'simple' ? 'text-indigo-600 border-b-2 border-indigo-500' : 'text-gray-500 hover:text-gray-700'"
+        class="px-4 py-2 -mb-px font-medium transition-colors duration-200 border-b-2"
+        :class="mode === 'simple' ? 'text-indigo-600 border-indigo-500' : 'text-gray-500 border-transparent hover:text-gray-700'"
         @click="setMode('simple')"
       >
         {{ $t('search.simple') }}
       </button>
       <button
-        class="px-4 py-2 font-medium transition-colors duration-200"
-        :class="mode === 'advanced' ? 'text-indigo-600 border-b-2 border-indigo-500' : 'text-gray-500 hover:text-gray-700'"
+        class="px-4 py-2 -mb-px font-medium transition-colors duration-200 border-b-2"
+        :class="mode === 'advanced' ? 'text-indigo-600 border-indigo-500' : 'text-gray-500 border-transparent hover:text-gray-700'"
         @click="setMode('advanced')"
       >
         {{ $t('search.advanced') }}
@@ -334,91 +447,115 @@ useSeoMeta({ title: t('search.title') })
     </template>
 
     <template v-else>
-      <div class="flex gap-2 mb-4">
+      <div class="inline-flex mb-4 border border-gray-200 dark:border-gray-800">
         <button
-          class="px-3 py-1 text-sm font-medium transition-colors duration-200"
-          :class="advancedTab === 'submissions' ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-          @click="setAdvancedTab('submissions')"
+          v-for="tab in (['submissions', 'scrambles', 'competitions'] as const)"
+          :key="tab"
+          class="px-4 py-1.5 text-sm font-medium transition-colors duration-200"
+          :class="advancedTab === tab ? 'bg-indigo-500 text-white' : 'bg-white dark:bg-gray-900 text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800'"
+          @click="setAdvancedTab(tab)"
         >
-          {{ $t('search.submissions') }}
-        </button>
-        <button
-          class="px-3 py-1 text-sm font-medium transition-colors duration-200"
-          :class="advancedTab === 'scrambles' ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-          @click="setAdvancedTab('scrambles')"
-        >
-          {{ $t('search.scrambles') }}
-        </button>
-        <button
-          class="px-3 py-1 text-sm font-medium transition-colors duration-200"
-          :class="advancedTab === 'competitions' ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-          @click="setAdvancedTab('competitions')"
-        >
-          {{ $t('search.competitions') }}
+          {{ $t(`search.${tab}`) }}
         </button>
       </div>
 
-      <div v-if="advancedTab === 'submissions'" class="bg-white shadow-xs p-4 mb-4">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.minMoves') }}</label>
+      <form v-if="advancedTab === 'submissions'" class="bg-white dark:bg-gray-900 shadow-sm p-4 mb-4" @submit.prevent="doAdvancedSubmissionSearch()">
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div class="col-span-2 md:col-span-1">
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.user') }}</label>
             <input
-              v-model.number="minMoves"
-              type="number"
-              min="0"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              v-model.lazy="player"
+              type="text"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              :placeholder="$t('search.filters.userPlaceholder')"
             >
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.maxMoves') }}</label>
-            <input
-              v-model.number="maxMoves"
-              type="number"
-              min="0"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
-            >
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.minMoves') }}</label>
+            <input v-model.number="minMoves" type="number" min="0" class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50">
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.startDate') }}</label>
-            <input
-              v-model="startDate"
-              type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
-            >
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.maxMoves') }}</label>
+            <input v-model.number="maxMoves" type="number" min="0" class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50">
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.endDate') }}</label>
-            <input
-              v-model="endDate"
-              type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
-            >
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.startDate') }}</label>
+            <input v-model="startDate" type="date" class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50">
+          </div>
+          <div>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.endDate') }}</label>
+            <input v-model="endDate" type="date" class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50">
           </div>
         </div>
-        <button
-          class="mt-3 bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-2 text-sm shadow-md hover:shadow-lg transition-all duration-200"
-          @click="doAdvancedSubmissionSearch()"
-        >
-          {{ $t('search.title') }}
-        </button>
+        <div class="mt-3 flex items-center justify-between gap-3">
+          <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+            <input v-model="analyzedOnly" type="checkbox" class="text-indigo-500 focus:ring-indigo-200/50" @change="doAdvancedSubmissionSearch()">
+            {{ $t('search.analyzedOnly') }}
+          </label>
+          <button type="submit" class="bg-indigo-500 hover:bg-indigo-600 text-white px-5 py-1.5 text-sm font-medium transition-colors">
+            {{ $t('search.title') }}
+          </button>
+        </div>
+      </form>
+
+      <div
+        v-if="advancedTab === 'submissions' && (activeFilters.length || facetGroups.length)"
+        class="bg-white dark:bg-gray-900 shadow-sm p-4 mb-4 space-y-2 text-xs"
+      >
+        <div v-if="activeFilters.length" class="flex flex-wrap items-center gap-1" :class="facetGroups.length && 'pb-2 border-b border-gray-100 dark:border-gray-800'">
+          <span class="w-20 shrink-0 text-gray-500">{{ $t('search.activeFilters') }}</span>
+          <button
+            v-for="token in activeFilters"
+            :key="token"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 bg-indigo-500 text-white hover:bg-indigo-600 font-mono"
+            @click="removeFilter(token)"
+          >
+            {{ token }}
+            <Icon name="heroicons:x-mark-16-solid" size="12" />
+          </button>
+          <button class="ml-1 text-gray-500 hover:text-indigo-600 underline" @click="clearFilters">
+            {{ $t('search.clearFilters') }}
+          </button>
+        </div>
+        <div v-for="group in facetGroups" :key="group.key" class="flex items-start gap-1">
+          <span class="w-20 shrink-0 pt-0.5 text-gray-500">{{ group.label }}</span>
+          <div class="flex flex-wrap gap-1">
+            <button
+              v-for="item in group.items"
+              :key="`${item.facet}:${item.value}`"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 transition-colors"
+              :class="[
+                group.key === 'trigger' && 'font-mono',
+                item.active
+                  ? 'bg-indigo-500 text-white hover:bg-indigo-600'
+                  : 'bg-gray-100 dark:bg-gray-800 hover:bg-indigo-100 dark:hover:bg-indigo-900',
+              ]"
+              @click="toggleFacet(item.facet, item.value, item.active)"
+            >
+              {{ item.label }}
+              <span :class="item.active ? 'text-indigo-100' : 'text-gray-400'">{{ item.count }}</span>
+              <Icon v-if="item.active" name="heroicons:x-mark-16-solid" size="12" />
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div v-if="advancedTab === 'scrambles'" class="bg-white shadow-xs p-4 mb-4">
+      <div v-if="advancedTab === 'scrambles'" class="bg-white dark:bg-gray-900 shadow-sm p-4 mb-4">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.startDate') }}</label>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.startDate') }}</label>
             <input
               v-model="startDate"
               type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
             >
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.endDate') }}</label>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.endDate') }}</label>
             <input
               v-model="endDate"
               type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
             >
           </div>
         </div>
@@ -430,13 +567,13 @@ useSeoMeta({ title: t('search.title') })
         </button>
       </div>
 
-      <div v-if="advancedTab === 'competitions'" class="bg-white shadow-xs p-4 mb-4">
+      <div v-if="advancedTab === 'competitions'" class="bg-white dark:bg-gray-900 shadow-sm p-4 mb-4">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.type') }}</label>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.type') }}</label>
             <select
               v-model="competitionType"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
             >
               <option v-for="ct in competitionTypes" :key="String(ct.value)" :value="ct.value">
                 {{ ct.label }}
@@ -444,19 +581,19 @@ useSeoMeta({ title: t('search.title') })
             </select>
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.startDate') }}</label>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.startDate') }}</label>
             <input
               v-model="startDate"
               type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
             >
           </div>
           <div>
-            <label class="block text-sm text-gray-600 mb-1">{{ $t('search.filters.endDate') }}</label>
+            <label class="block text-xs text-gray-500 mb-1">{{ $t('search.filters.endDate') }}</label>
             <input
               v-model="endDate"
               type="date"
-              class="block w-full shadow-xs border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+              class="block w-full text-sm shadow-xs border-gray-300 dark:border-gray-700 dark:bg-gray-900 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
             >
           </div>
         </div>
@@ -473,24 +610,9 @@ useSeoMeta({ title: t('search.title') })
       </div>
       <template v-else>
         <template v-if="advancedTab === 'submissions'">
-          <div v-if="advSubmissionsMeta.totalItems > 0" class="flex items-center justify-between mb-3">
-            <span class="text-sm text-gray-500">{{ $t('search.totalResults', { total: advSubmissionsMeta.totalItems }) }}</span>
-            <div class="flex items-center gap-2">
-              <button
-                class="px-2 py-1 text-xs font-medium transition-colors duration-200"
-                :class="sortBy === 'moves' ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-                @click="setSort('moves', sortBy === 'moves' && sortOrder === 'ASC' ? 'DESC' : 'ASC')"
-              >
-                {{ $t('search.sortByMoves') }} {{ sortBy === 'moves' ? (sortOrder === 'ASC' ? '↑' : '↓') : '' }}
-              </button>
-              <button
-                class="px-2 py-1 text-xs font-medium transition-colors duration-200"
-                :class="sortBy === 'createdAt' ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-                @click="setSort('createdAt', sortBy === 'createdAt' && sortOrder === 'DESC' ? 'ASC' : 'DESC')"
-              >
-                {{ $t('search.sortByDate') }} {{ sortBy === 'createdAt' ? (sortOrder === 'DESC' ? '↓' : '↑') : '' }}
-              </button>
-            </div>
+          <div v-if="advSubmissionsMeta.totalItems > 0" class="flex items-center justify-between mb-3 text-sm text-gray-500">
+            <span>{{ $t('search.totalResults', { total: advSubmissionsMeta.totalItems }) }}</span>
+            <span class="text-xs">{{ $t('search.sortedByDate') }}</span>
           </div>
           <div v-if="advSubmissions.length > 0">
             <template v-for="s in advSubmissions" :key="s.id">

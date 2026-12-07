@@ -48,7 +48,7 @@ export class StatsService {
     private readonly commentsRepository: Repository<Comments>,
     @InjectRepository(Users)
     private readonly usersRepository: Repository<Users>,
-  ) { }
+  ) {}
 
   async getAll() {
     const [topLiked, topFavorited, topCommented, weeklyBestSingles, weeklyActiveSubmitters, topSubmitters, topWinners] =
@@ -85,10 +85,7 @@ export class StatsService {
     return monday.toDate()
   }
 
-  private submissionsBefore(
-    currentWeekStart?: Date,
-    excludeTypes: CompetitionType[] = excludeCompetitionTypes,
-  ) {
+  private submissionsBefore(currentWeekStart?: Date, excludeTypes: CompetitionType[] = excludeCompetitionTypes) {
     if (!currentWeekStart) {
       currentWeekStart = this.getCurrentWeekStart()
     }

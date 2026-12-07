@@ -674,15 +674,15 @@ export class QuizService {
       }
     }
 
-    const qb = this.submissionsRepository.createQueryBuilder('s')
+    const qb = this.submissionsRepository
+      .createQueryBuilder('s')
       .leftJoinAndSelect('s.user', 'user')
       .where('s.quizId = :quizId', { quizId: quiz.id })
       .andWhere('s.finished = true')
 
     if (/^\d+$/.test(id)) {
       qb.andWhere('s.userId = :id', { id: Number(id) })
-    }
-    else {
+    } else {
       qb.andWhere('user.wcaId = :wcaId', { wcaId: id })
     }
 

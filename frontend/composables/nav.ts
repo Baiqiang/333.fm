@@ -23,5 +23,6 @@ export function useToolNavs() {
     { title: t('tools.drCaseRecognizer.title'), path: '/tools/dr-case-recognizer', icon: 'mdi:eye-outline' },
     { title: t('tools.htrSubsetStats.title'), path: '/tools/htr-subset-stats', icon: 'mdi:chart-bar' },
     { title: t('tools.htrTriggers.title'), path: '/tools/htr-subset-lengths', icon: 'mdi:table-search' },
+    { title: t('tools.solutionStats.title'), path: '/tools/solution-stats', icon: 'mdi:chart-timeline-variant' },
   ])
 }

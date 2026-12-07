@@ -87,6 +87,10 @@ useRouter().afterEach(() => {
             <Icon name="mdi:account-multiple-outline" size="18" class="shrink-0 text-gray-400" />
             {{ $t('admin.user.title') }}
           </NuxtLink>
+          <NuxtLink to="/admin/analysis-reports" :class="menuClass">
+            <Icon name="mdi:flag-outline" size="18" class="shrink-0 text-gray-400" />
+            {{ $t('admin.analysisReport.title') }}
+          </NuxtLink>
         </template>
         <hr class="my-1 border-gray-200 dark:border-gray-700">
         <div :class="menuClass" @click="user.signOut">

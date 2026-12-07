@@ -127,7 +127,7 @@ function count(weight: number) {
         </h2>
         <div v-for="g in groupRows" :key="g.name" class="flex items-end gap-2 text-sm mb-1.5">
           <div class="w-12 shrink-0 font-semibold leading-5">
-            {{ g.name }}
+            {{ formatHtrSubset(g.name) }}
           </div>
           <div class="flex-1 relative" :class="g.leader ? 'pt-5' : ''">
             <svg v-if="g.leader" class="absolute inset-x-0 top-0 w-full h-5 overflow-visible text-gray-500">
@@ -211,7 +211,7 @@ function count(weight: number) {
         >
           <div class="w-[4.5rem] shrink-0 font-semibold whitespace-nowrap self-center">
             <span v-if="r.group" class="inline-block w-2 h-2 rounded-full mr-1" :class="HTR_GROUP_STYLES[r.group].bg" />
-            {{ r.name || $t('tools.htrSubsetStats.all') }}
+            {{ r.name ? formatHtrSubset(r.name) : $t('tools.htrSubsetStats.all') }}
           </div>
           <div class="flex-1 flex gap-px h-11">
             <div
@@ -268,7 +268,7 @@ function count(weight: number) {
             >
               <td class="p-1 font-semibold whitespace-nowrap sticky left-0 bg-white">
                 <span v-if="r.group" class="inline-block w-2 h-2 rounded-full mr-1.5" :class="HTR_GROUP_STYLES[r.group].bg" />
-                {{ r.name || $t('tools.htrSubsetStats.all') }}
+                {{ r.name ? formatHtrSubset(r.name) : $t('tools.htrSubsetStats.all') }}
               </td>
               <td
                 v-for="n in htrLengths"
@@ -320,7 +320,7 @@ function count(weight: number) {
       >
         <div class="flex items-baseline justify-between mb-2">
           <div class="font-poppins font-semibold">
-            {{ s.name }}
+            {{ formatHtrSubset(s.name) }}
             <span class="ml-1 text-xs font-normal text-gray-500">{{ s.qt }}QT</span>
           </div>
           <div class="text-sm tabular-nums">
@@ -350,7 +350,7 @@ function count(weight: number) {
           <span>{{ $t('tools.htrSubsetStats.averageHTRShort', { n: htrDistanceMean(s.distances).toFixed(2) }) }}</span>
           <span>{{ $t('tools.htrSubsetStats.averageNISSShort', { n: htrDistanceMean(s.nissDistances).toFixed(2) }) }}</span>
           <span v-if="s.transitions.some(x => x.qt < s.qt)">
-            ↓ {{ s.transitions.filter(x => x.qt < s.qt).map(x => x.name).join(', ') }}
+            ↓ {{ s.transitions.filter(x => x.qt < s.qt).map(x => formatHtrSubset(x.name)).join(', ') }}
           </span>
         </div>
       </div>
@@ -396,7 +396,7 @@ function count(weight: number) {
             </td>
             <td class="px-2 py-1 font-semibold">
               <span class="inline-block w-2 h-2 rounded-full mr-1.5" :class="HTR_GROUP_STYLES[r.subset.group].bg" />
-              {{ r.subset.name }}
+              {{ formatHtrSubset(r.subset.name) }}
             </td>
             <td class="px-2 py-1">
               {{ r.edge.edges }}

@@ -123,11 +123,7 @@ function simplifyMoves(moveStr: string): string {
         changed = true
         break
       }
-      if (
-        isOppositeFace(moves[i][0], moves[i + 1][0]) &&
-        i + 2 < moves.length &&
-        moves[i][0] === moves[i + 2][0]
-      ) {
+      if (isOppositeFace(moves[i][0], moves[i + 1][0]) && i + 2 < moves.length && moves[i][0] === moves[i + 2][0]) {
         ;[moves[i], moves[i + 1]] = [moves[i + 1], moves[i]]
         changed = true
         break
@@ -156,13 +152,19 @@ const Y_PERM = [6,3,0,7,4,1,8,5,2,45,46,47,48,49,50,51,52,53,9,10,11,12,13,14,15
 // prettier-ignore
 const MIRROR_PERM = [2,1,0,5,4,3,8,7,6,38,37,36,41,40,39,44,43,42,20,19,18,23,22,21,26,25,24,29,28,27,32,31,30,35,34,33,11,10,9,14,13,12,17,16,15,47,46,45,50,49,48,53,52,51]
 
-interface SymTransform { name: string; perm: number[] }
+interface SymTransform {
+  name: string
+  perm: number[]
+}
 
 function buildSymmetries(): SymTransform[] {
   const syms: SymTransform[] = []
   let yk = ID54.slice()
   for (let k = 0; k < 4; k++) {
-    for (const [n, r] of [[`y${k}`, yk], [`x2y${k}`, compose(X2_PERM, yk)]] as [string, number[]][]) {
+    for (const [n, r] of [
+      [`y${k}`, yk],
+      [`x2y${k}`, compose(X2_PERM, yk)],
+    ] as [string, number[]][]) {
       syms.push({ name: n, perm: r })
       syms.push({ name: `${n}+m`, perm: compose(r, MIRROR_PERM) })
     }
@@ -181,13 +183,28 @@ function conjugate(state: number[], sym: number[]): number[] {
 // ================================================================
 
 const cFacelet = [
-  [8, 9, 20], [6, 18, 38], [0, 36, 47], [2, 45, 11],
-  [29, 26, 15], [27, 44, 24], [33, 53, 42], [35, 17, 51],
+  [8, 9, 20],
+  [6, 18, 38],
+  [0, 36, 47],
+  [2, 45, 11],
+  [29, 26, 15],
+  [27, 44, 24],
+  [33, 53, 42],
+  [35, 17, 51],
 ]
 const eFacelet = [
-  [5, 10], [7, 19], [3, 37], [1, 46],
-  [32, 16], [28, 25], [30, 43], [34, 52],
-  [23, 12], [21, 41], [50, 39], [48, 14],
+  [5, 10],
+  [7, 19],
+  [3, 37],
+  [1, 46],
+  [32, 16],
+  [28, 25],
+  [30, 43],
+  [34, 52],
+  [23, 12],
+  [21, 41],
+  [50, 39],
+  [48, 14],
 ]
 
 function stateToKey(perm: number[]): string {
@@ -464,7 +481,7 @@ export class LeaveSliceCommandService {
 
     this.logger.log(
       `Done. ${totalSaved} cases, ${symGroupFirst.size} symmetry groups, ` +
-      `${qtShorter} with shorter QT solutions, ${drbCount} with shorter DR-breaking solutions.`,
+        `${qtShorter} with shorter QT solutions, ${drbCount} with shorter DR-breaking solutions.`,
     )
   }
 
@@ -492,9 +509,15 @@ export class LeaveSliceCommandService {
 
     this.logger.log(' depth |  total | unique | qt< | drb')
     this.logger.log('-------|--------|--------|-----|-----')
-    let sumTotal = 0, sumUnique = 0, sumQt = 0, sumDrb = 0
+    let sumTotal = 0,
+      sumUnique = 0,
+      sumQt = 0,
+      sumDrb = 0
     for (const row of rows) {
-      const t = Number(row.total), u = Number(row.unique), q = Number(row.qtShorter), b = Number(row.drBreaking)
+      const t = Number(row.total),
+        u = Number(row.unique),
+        q = Number(row.qtShorter),
+        b = Number(row.drBreaking)
       sumTotal += t
       sumUnique += u
       sumQt += q
@@ -504,7 +527,9 @@ export class LeaveSliceCommandService {
       )
     }
     this.logger.log('-------|--------|--------|-----|-----')
-    this.logger.log(` total | ${String(sumTotal).padStart(6)} | ${String(sumUnique).padStart(6)} | ${String(sumQt).padStart(3)} | ${String(sumDrb).padStart(3)}`)
+    this.logger.log(
+      ` total | ${String(sumTotal).padStart(6)} | ${String(sumUnique).padStart(6)} | ${String(sumQt).padStart(3)} | ${String(sumDrb).padStart(3)}`,
+    )
   }
 
   // ================================================================
@@ -516,7 +541,11 @@ export class LeaveSliceCommandService {
 
     // Each symmetry must map each move set onto itself.
     for (const sym of symmetries) {
-      for (const [name, idxSet] of [['HTR', HTR_MOVE_IDX], ['DR', DR_MOVE_IDX], ['ALL', ALL_MOVE_IDX]] as [string, number[]][]) {
+      for (const [name, idxSet] of [
+        ['HTR', HTR_MOVE_IDX],
+        ['DR', DR_MOVE_IDX],
+        ['ALL', ALL_MOVE_IDX],
+      ] as [string, number[]][]) {
         for (const mi of idxSet) {
           const conj = conjugate(MOVE_PERMS[mi], sym.perm)
           if (!idxSet.some(mj => permEq(MOVE_PERMS[mj], conj))) {
@@ -615,13 +644,7 @@ export class LeaveSliceCommandService {
    * DFS backtracking to find all optimal half-turn solutions
    * (moves appended from case towards any LS seed).
    */
-  private dfsHtr(
-    perm: number[],
-    depth: number,
-    depthMap: Map<string, number>,
-    out: Set<string>,
-    path: string[],
-  ) {
+  private dfsHtr(perm: number[], depth: number, depthMap: Map<string, number>, out: Set<string>, path: string[]) {
     if (out.size >= MAX_SOLUTIONS_PER_TYPE) return
 
     if (depth === 0) {

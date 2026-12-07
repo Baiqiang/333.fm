@@ -9,6 +9,7 @@ import { realpath } from 'fs/promises'
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies'
 
 import { AdminModule } from './admin/admin.module'
+import { AnalysisModule } from './analysis/analysis.module'
 import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { AttachmentModule } from './attachment/attachment.module'
@@ -78,6 +79,7 @@ import { WcaReconstructionModule } from './wca/reconstruction/reconstruction.mod
     BotModule,
     TutorialModule,
     WcaReconstructionModule,
+    AnalysisModule,
   ],
   controllers: [AppController],
   providers: [

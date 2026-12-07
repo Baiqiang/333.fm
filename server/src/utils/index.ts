@@ -333,11 +333,4 @@ export function parseWeek(week: string): dayjs.Dayjs {
   return dayjs.tz(matches[1], COMPETITION_TIMEZONE).week(parseInt(matches[2])).day(1)
 }
 
-export class ColumnNumericTransformer {
-  to(data: number): number {
-    return data
-  }
-  from(data: string): number {
-    return parseFloat(data)
-  }
-}
+export { ColumnNumericTransformer } from './column-numeric-transformer'

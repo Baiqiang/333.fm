@@ -4,14 +4,14 @@ const props = defineProps<{
   scramble?: { number: number, roundNumber?: number }
   submission?: Submission
 }>()
-const { t, locale } = useI18n()
+const i18n = useI18n()
 const competitionLink = computed(() => {
   const { competition, scramble, submission } = props
   return competitionPath(competition, scramble, submission)
 })
 const name = computed(() => {
   const { competition, scramble } = props
-  return competitionName(competition, scramble)
+  return competitionName(competition, scramble, i18n)
 })
 </script>
 

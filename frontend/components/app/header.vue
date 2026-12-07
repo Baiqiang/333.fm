@@ -202,7 +202,7 @@ async function changeLocale(code: typeof locales[number]['code']) {
           </div>
         </div>
         <div class="hidden md:flex md:ml-auto md:items-center md:gap-3">
-          <NuxtLink to="/search">
+          <NuxtLink to="/search" class="flex items-center">
             <Icon name="heroicons:magnifying-glass" size="20" />
           </NuxtLink>
           <div class="relative">

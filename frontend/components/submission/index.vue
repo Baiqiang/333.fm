@@ -16,7 +16,8 @@ const props = withDefaults(defineProps<{
 const route = useRoute()
 const { hash } = route
 const location = useBrowserLocation()
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
 const { format: formatDateTime } = useDateTime()
 const el = ref<HTMLElement>()
 const showComment = ref(props.alwaysExpanded || props.submission.competition !== undefined || props.expanded)
@@ -48,6 +49,10 @@ const status = computed(() => {
   return getStatus(cube, props.submission.phase)
 })
 const isChain = computed(() => props.chain || props.submission.competition?.type === CompetitionType.FMC_CHAIN)
+const analysis = useSubmissionAnalysis(
+  () => props.submission.id,
+  () => !props.submission.hideSolution && !isChain.value && !!props.submission.comment && (showComment.value || props.alwaysExpanded),
+)
 const isOfficialDNF = computed(() => props.submission.wcaMoves != null && props.submission.wcaMoves >= DNF)
 const hasWcaMovesMatch = computed(() => {
   if (props.submission.wcaMoves == null || props.submission.wcaMoves >= DNF || props.submission.moves >= DNF)
@@ -89,7 +94,7 @@ const formattedSolution = computed<string>(() => {
   const scramble = props.scramble || props.submission.scramble
   const competition = props.competition || props.submission.competition
   const user = props.user || props.submission.user
-  const competitionInfo = [competitionName(competition, scramble)]
+  const competitionInfo = [competitionName(competition, scramble, i18n)]
   // endless and reconstruction names already carry the level/round info
   const nameHasScramble = competition.type === CompetitionType.ENDLESS
     || competition.type === CompetitionType.WCA_RECONSTRUCTION
@@ -178,15 +183,17 @@ watch(() => props.expanded, (expanded) => {
         />
       </div>
       <template v-if="alwaysExpanded">
+        <SubmissionStepAnalysis v-if="analysis" :analysis="analysis" />
         <Sequence v-if="submission.comment" :sequence="submission.comment" class="bg-gray-200 dark:bg-gray-800 font-mono" />
         <SubmissionAttachments :attachments="submission.attachments" :show="showAttachment" @hide="showAttachment = false" />
       </template>
-      <TransitionExpand v-else>
+      <TransitionHeight v-else>
         <div v-if="showComment" class="basis-full">
+          <SubmissionStepAnalysis v-if="analysis" :analysis="analysis" />
           <Sequence :sequence="submission.comment" class="bg-gray-200 dark:bg-gray-800 font-mono" />
           <SubmissionAttachments :attachments="submission.attachments" :show="showAttachment" @hide="showAttachment = false" />
         </div>
-      </TransitionExpand>
+      </TransitionHeight>
       <div v-if="isOfficialDNF && submission.moves < DNF" class="text-xs text-orange-500 mt-0.5">
         <Icon name="heroicons:arrow-path-16-solid" class="text-orange-500" />
         WCA: DNF

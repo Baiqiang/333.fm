@@ -17,6 +17,11 @@ export class DRTriggers {
   @Index()
   caseId: number
 
+  /** `drCoordinate` of the case state, for looking up a case from a cube. */
+  @Column({ type: 'int', nullable: true, default: null })
+  @Index()
+  coord: number | null
+
   @Column({ length: 20 })
   @Index()
   rzp: string

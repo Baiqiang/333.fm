@@ -294,6 +294,7 @@ function reset() {
           <p class="py-1" v-html="$t('weekly.comment.description')" />
         </template>
       </FormInput>
+      <SubmissionStepPreview :scramble="scramble.scramble" :comment="form.comment" :solution="form.solution" />
       <FormAttachments
         v-if="allowAttachment"
         v-model="form.attachments"
