@@ -25,7 +25,7 @@ export async function useApi<DataT>(url: string | (() => string), options?: UseF
   return res
 }
 
-export async function useClientApi<DataT>(url: string, options?: UseFetchOptions<DataT>) {
+export async function useClientApi<DataT>(url: string, options?: UseFetchOptions<DataT>): Promise<DataT> {
   const config = useRuntimeConfig()
   const user = useUser()
   const accessToken = useAccessToken()

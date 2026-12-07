@@ -1,6 +1,7 @@
 import frPracticeZhCN from './fr-practice-zh-CN'
 import pensukeHelpZhCN from './pensuke-help-zh-CN'
 import pensukePracticeZhCN from './pensuke-practice-zh-CN'
+import printerZhCN from './printer-zh-CN'
 
 export default {
   title: '最少步',
@@ -767,6 +768,7 @@ export default {
     },
   },
   tools: {
+    printer: printerZhCN,
     solutionStats: {
       title: '解法步骤统计',
       description: '根据公开解法的注释识别出的 EO、DR、HTR 步骤统计，括号内为最优值。',

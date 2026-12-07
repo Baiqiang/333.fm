@@ -12,6 +12,7 @@ defineProps<{
     <pre v-if="!html" class="sequence"><span v-if="prefix" class="select-none">{{ prefix }}</span>{{ sequence }}</pre>
     <pre v-else class="sequence" v-html="sequence" />
     <CopyButton v-if="source" :source="source" class="pt-1 flex items-center" />
+    <slot name="actions" />
   </div>
 </template>
 
