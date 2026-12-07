@@ -71,6 +71,13 @@ export class SearchService {
     return Submissions.withActivityCounts(qb)
   }
 
+  private scrambleBaseQuery() {
+    return this.scramblesRepository
+      .createQueryBuilder('sc')
+      .innerJoinAndSelect('sc.competition', 'c')
+      .where('c.status != :notStarted', { notStarted: CompetitionStatus.NOT_STARTED })
+  }
+
   private applyLikeTerms(qb: SelectQueryBuilder<any>, terms: SearchTerm[], fields: string[]) {
     terms.forEach((term, i) => {
       const param = `t${i}like`
@@ -139,7 +146,7 @@ export class SearchService {
       })(),
 
       (() => {
-        const qb = this.scramblesRepository.createQueryBuilder('sc').leftJoinAndSelect('sc.competition', 'c')
+        const qb = this.scrambleBaseQuery()
         this.applyLikeTerms(qb, terms, ['sc.scramble'])
         return qb.orderBy('sc.createdAt', 'DESC').take(limit).getMany()
       })(),
@@ -309,7 +316,7 @@ export class SearchService {
   }
 
   async searchScrambles(dto: SearchScramblesDto) {
-    const qb = this.scramblesRepository.createQueryBuilder('sc').leftJoinAndSelect('sc.competition', 'c')
+    const qb = this.scrambleBaseQuery()
 
     const terms = parseSearchQuery(dto.q ?? '')
     if (terms.length > 0) this.applyLikeTerms(qb, terms, ['sc.scramble'])
