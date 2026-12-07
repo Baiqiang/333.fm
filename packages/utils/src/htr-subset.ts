@@ -32,6 +32,12 @@ function canonicalBadEdges(rawSubset: string, badEdges: number) {
   return rawSubset.startsWith('6c') || rawSubset.startsWith('8c') ? 8 - badEdges : badEdges
 }
 
+/** Display name of a DR subset with its bad edges in the 2c/0c form: `2c3/6c3` from `6c3` with 6 bad edges → `2c3 2e`. */
+export function formatDRSubset(htrSubset: string, rawSubset: string | null, badEdges: number | null): string {
+  const name = formatHtrSubset(htrSubset)
+  return badEdges === null ? name : `${name} ${rawSubset ? canonicalBadEdges(rawSubset, badEdges) : badEdges}e`
+}
+
 /** Merged HTR subset and edge bucket of a raw corner subset (e.g. `4b3`) with its bad edge count. */
 export function htrSubsetOf(rawSubset: string, badEdges: number) {
   const def = DEF_OF_RAW.get(rawSubset)

@@ -54,7 +54,19 @@ export interface SubmissionAnalysis {
   optimalDrFinishFree: number | null
   /** Optimal DR from the user's EO, with NISS; `optimalDr` is from the RZP state, compared with `drStepMoves`. */
   optimalEoDr: number | null
-  optimalSolutions: { dr?: string, htr?: string, htrNiss?: string, htrFinish?: string, drFinish?: string, drFinishFree?: string } | null
+  optimalSolutions: {
+    dr?: string
+    htr?: string
+    htrNiss?: string
+    htrFinish?: string
+    /** One optimal finish per slice-equivalence class, `htrFinish` first; capped, `htrFinishClasses` counts all. */
+    htrFinishAll?: string[]
+    htrFinishClasses?: number
+    drFinish?: string
+    drFinishAll?: string[]
+    drFinishClasses?: number
+    drFinishFree?: string
+  } | null
   /** `[...]` moves replaced through `[]->` in the comment, already applied to the steps. */
   replacements: { from: string, to: string }[] | null
   steps: AnalysisStep[]

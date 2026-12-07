@@ -3,9 +3,19 @@ packages:
   - "server"
   - "packages/*"
 
+overrides:
+  "@nuxt/devtools": ^4.3.0
+  simple-git: ^4.0.1
+  ws@8: ^8.23.0
+  tar@7: ^8.0.2
+  glob@>=10 <13.0.7: ^13.0.7
+  minimatch@>=9 <11.0.8: ^11.0.8
+  uuid@<11.1.1: ^11.1.1
+
 allowBuilds:
   "@nestjs/core": true
   "@parcel/watcher": true
+  "@scarf/scarf": false
   esbuild: true
   msgpackr-extract: true
   sharp: true

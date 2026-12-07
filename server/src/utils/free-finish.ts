@@ -181,6 +181,32 @@ export function solveCancellingFinish(
   return best
 }
 
+/**
+ * Every finish of `skeleton` counting `length` moves against the written skeleton, the optimum found by
+ * `solveCancellingFinish`. `solveAll` lists the finishes of a skeleton variant with exactly `depth` moves, or
+ * null when it gives up; the result is null if any variant gave up.
+ */
+export function allCancellingFinishes(
+  skeleton: string,
+  length: number,
+  solveAll: (skeleton: string, depth: number) => string[][] | null,
+  accept: (axis: string, merge: number[]) => boolean = () => true,
+): string[][] | null {
+  const seen = new Map<string, string[]>()
+  for (const c of candidates(skeleton) ?? []) {
+    const merge = c.merge.map(p => ((p % 4) + 4) % 4)
+    if (merge.some(Boolean) && !accept(AXIS_FACES[c.axis], merge)) continue
+    if (length - c.offset < 0) continue
+    const solutions = solveAll(c.skeleton, length - c.offset)
+    if (!solutions) return null
+    for (const s of solutions) {
+      const moves = simplify(c.finish(s))
+      seen.set(moves.join(' '), moves)
+    }
+  }
+  return [...seen.values()]
+}
+
 /** Like `solveCancellingFinish`, without restricting the finish to any group (min2phase, an upper bound). */
 export function solveFreeFinish(
   scramble: string,

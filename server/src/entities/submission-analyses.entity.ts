@@ -181,7 +181,12 @@ export class SubmissionAnalyses {
     htr?: string
     htrNiss?: string
     htrFinish?: string
+    /** One optimal finish per slice-equivalence class, `htrFinish` first; capped, `htrFinishClasses` counts all. */
+    htrFinishAll?: string[]
+    htrFinishClasses?: number
     drFinish?: string
+    drFinishAll?: string[]
+    drFinishClasses?: number
     drFinishFree?: string
     dr?: string
   } | null

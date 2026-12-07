@@ -48,6 +48,9 @@ const FACET_COLUMNS: Record<NullableFacet | 'outcome', string> = {
   trigger: 'trigger_key',
 }
 
+/** Bad edges in the 2c/0c form shown with the subset: xc ye = (8-x)c (8-y)e. */
+const CANONICAL_DR_EDGES = `(CASE WHEN a.dr_corners LIKE '6c%' OR a.dr_corners LIKE '8c%' THEN 8 - a.dr_edges ELSE a.dr_edges END)`
+
 /** LIKE pattern on a stored DRM (`4c2e`) or ARM (`21`) column. */
 function countPattern({ corners, edges }: CountFilter, arm: boolean) {
   return arm ? `${corners ?? '_'}${edges ?? '_'}` : `${corners ?? '%'}c${edges ?? '%'}e`
@@ -220,7 +223,7 @@ export class SearchService {
     if (filters.outcome) qb.andWhere('a.outcome = :outcome', { outcome: filters.outcome })
     if (filters.niss !== undefined) qb.andWhere('a.niss = :niss', { niss: filters.niss })
     if (filters.eoNiss !== undefined) qb.andWhere('a.eo_niss = :eoNiss', { eoNiss: filters.eoNiss })
-    this.applyNumeric(qb, 'a.dr_edges', filters.edges, 'edges')
+    this.applyNumeric(qb, CANONICAL_DR_EDGES, filters.edges, 'edges')
     this.applyNumeric(qb, 'a.dr_qt', filters.qt, 'qt')
     this.applyNumeric(qb, 'a.eo_moves', filters.eo, 'eo')
     this.applyNumeric(qb, 'a.dr_moves', filters.dr, 'dr')

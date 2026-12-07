@@ -3,7 +3,7 @@ import { HTR_SUBSET_DEFS, HTR_SUBSET_GROUPS, htrSubsetOf } from '@333fm/utils'
 import { getDRCosetInfo, getHTRCosetTable } from './htr-coset'
 import { HTR_NISS_DISTANCES, HTR_NISS_SAMPLES_PER_COSET } from './htr-niss-data'
 
-export { formatHtrSubset } from '@333fm/utils'
+export { formatDRSubset, formatHtrSubset } from '@333fm/utils'
 
 /** DR-UD states: 8! corners × 8! U/D edges × 4! E-slice edges, halved by parity. */
 export const DR_STATE_COUNT = 40320 * 40320 * 24 / 2

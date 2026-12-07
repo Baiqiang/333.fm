@@ -151,6 +151,14 @@ const competitionTypes = [
   { value: CompetitionType.WCA_RECONSTRUCTION, label: 'WCA' },
 ]
 
+const queryKey = (q: Record<string, unknown>) => JSON.stringify(Object.keys(q).sort().map(k => [k, q[k]]))
+/** The query this page wrote last; other query changes (links in the results) start a new search. */
+let ownQuery = ''
+function replaceQuery(q: Record<string, string>) {
+  ownQuery = queryKey(q)
+  router.replace({ query: q })
+}
+
 function buildQuery(extra: Record<string, any> = {}) {
   const q: Record<string, string> = {}
   if (query.value.trim())
@@ -183,7 +191,7 @@ async function doSimpleSearch() {
   const q = query.value.trim()
   if (!q)
     return
-  router.replace({ query: buildQuery() })
+  replaceQuery(buildQuery())
   simpleLoading.value = true
   try {
     const { data } = await useApi<SimpleResults>('/search', {
@@ -236,7 +244,7 @@ function clickFacet(item: FacetItem) {
 }
 
 async function doAdvancedSubmissionSearch(page = 1) {
-  router.replace({ query: buildQuery({ page }) })
+  replaceQuery(buildQuery({ page }))
   advLoading.value = true
   try {
     const params = submissionParams(page)
@@ -257,7 +265,7 @@ async function doAdvancedSubmissionSearch(page = 1) {
 }
 
 async function doAdvancedScrambleSearch(page = 1) {
-  router.replace({ query: buildQuery({ page }) })
+  replaceQuery(buildQuery({ page }))
   advLoading.value = true
   try {
     const params: Record<string, any> = { page, limit: DEFAULT_LIMIT }
@@ -280,7 +288,7 @@ async function doAdvancedScrambleSearch(page = 1) {
 }
 
 async function doAdvancedCompetitionSearch(page = 1) {
-  router.replace({ query: buildQuery({ page }) })
+  replaceQuery(buildQuery({ page }))
   advLoading.value = true
   try {
     const params: Record<string, any> = { page, limit: DEFAULT_LIMIT }
@@ -354,13 +362,33 @@ const hasSimpleResults = computed(() => {
   return r.users.length > 0 || r.submissions.length > 0 || r.scrambles.length > 0 || r.competitions.length > 0
 })
 
-if (mode.value === 'simple' && route.query.q) {
-  doSimpleSearch()
+function searchFromRoute() {
+  if (mode.value === 'simple' && route.query.q) {
+    doSimpleSearch()
+  }
+  else if (mode.value === 'advanced') {
+    const page = route.query.page ? Number(route.query.page) : 1
+    doAdvancedSearch(page)
+  }
 }
-else if (mode.value === 'advanced') {
-  const page = route.query.page ? Number(route.query.page) : 1
-  doAdvancedSearch(page)
-}
+searchFromRoute()
+
+watch(() => route.query, (q) => {
+  if (queryKey(q) === ownQuery)
+    return
+  query.value = (q.q as string) || ''
+  mode.value = q.mode === 'advanced' || hasStepFilters(query.value) ? 'advanced' : 'simple'
+  advancedTab.value = (['submissions', 'scrambles', 'competitions'] as const).includes(q.tab as any)
+    ? (q.tab as 'submissions' | 'scrambles' | 'competitions')
+    : 'submissions'
+  minMoves.value = q.minMoves ? Number(q.minMoves) : undefined
+  maxMoves.value = q.maxMoves ? Number(q.maxMoves) : undefined
+  startDate.value = (q.startDate as string) || ''
+  endDate.value = (q.endDate as string) || ''
+  competitionType.value = q.type !== undefined ? Number(q.type) : undefined
+  analyzedOnly.value = q.analyzed === '1'
+  searchFromRoute()
+})
 
 useSeoMeta({ title: t('search.title') })
 </script>

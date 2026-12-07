@@ -2,12 +2,15 @@ import {
   analyzeSkeleton,
   DNF,
   drCoordinate,
+  frameMoves,
   getDRCosetInfo,
+  groupSliceEquivalent,
   type SkeletonAnalysis,
   skeletonCube,
   type SkeletonFrame,
   SkeletonStage,
   skeletonStateMoves,
+  sliceEquivalenceKey,
   unframeMoves,
 } from '@333fm/utils'
 import { InjectQueue } from '@nestjs/bull'
@@ -23,12 +26,15 @@ import { DRTriggers } from '@/entities/dr-triggers.entity'
 import { SubmissionAnalyses } from '@/entities/submission-analyses.entity'
 import { SubmissionPhase, Submissions } from '@/entities/submissions.entity'
 import { Users } from '@/entities/users.entity'
-import { solveDRFinish } from '@/utils/dr-finish'
+import { solveDRFinish, solveDRFinishAll } from '@/utils/dr-finish'
 import { solveEODR } from '@/utils/eo-dr'
-import { solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
+import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 16
+export const ANALYSIS_VERSION = 17
+
+/** Stored optimal finishes per step, one per slice-equivalence class. */
+const MAX_FINISH_CLASSES = 30
 
 const SKIPPED_OUTCOMES = ['no-moves', 'no-stage']
 const TRIGGER_KEY_LENGTH = 64
@@ -226,6 +232,8 @@ export class AnalysisService {
 
     const drFrame = { drAxis: frame.drAxis, eoAxis: null }
     const finish = (skeleton: string, halfTurnsOnly: boolean, timeLimit: number) => {
+      const accept = (axis: string, merge: number[]) =>
+        merge.every(p => p % 2 === 0) || (!halfTurnsOnly && axis === frame.drAxis)
       const solution = solveCancellingFinish(
         skeleton,
         21,
@@ -234,15 +242,40 @@ export class AnalysisService {
           const found = cube && solveDRFinish(cube, { halfTurnsOnly, timeLimit, maxDepth })
           return found ? unframeMoves(found.moves, drFrame) : null
         },
-        (axis, merge) => merge.every(p => p % 2 === 0) || (!halfTurnsOnly && axis === frame.drAxis),
+        accept,
       )
-      return solution && { length: solution.length, moves: solution.moves.join(' ') }
+      if (!solution) return null
+      const all = allCancellingFinishes(
+        skeleton,
+        solution.length,
+        (variant, depth) => {
+          const cube = skeletonCube(scramble, variant, drFrame)
+          const found = cube && solveDRFinishAll(cube, depth, { halfTurnsOnly, deadline: Date.now() + timeLimit })
+          return found && found.map(f => unframeMoves(f, drFrame))
+        },
+        accept,
+      )
+      const classes = all && groupSliceEquivalent(all.map(f => frameMoves(f, drFrame)))
+      const written = sliceEquivalenceKey(frameMoves(solution.moves, drFrame))
+      const others = (classes ?? [])
+        .filter(g => sliceEquivalenceKey(g[0]) !== written)
+        .map(g => unframeMoves(g[0], drFrame).join(' '))
+      return {
+        length: solution.length,
+        moves: solution.moves.join(' '),
+        all: classes ? [solution.moves.join(' '), ...others].slice(0, MAX_FINISH_CLASSES) : undefined,
+        classes: classes ? others.length + 1 : undefined,
+      }
     }
     if (checkpoints.htr !== undefined) {
       const solution = finish(checkpoints.htr, true, 2000)
       if (solution) {
         entity.optimalHtrFinish = solution.length
         solutions.htrFinish = solution.moves
+        if (solution.classes && solution.classes > 1) {
+          solutions.htrFinishAll = solution.all
+          solutions.htrFinishClasses = solution.classes
+        }
       }
     }
     if (checkpoints.dr !== undefined) {
@@ -250,6 +283,10 @@ export class AnalysisService {
       if (solution) {
         entity.optimalDrFinish = solution.length
         solutions.drFinish = solution.moves
+        if (solution.classes && solution.classes > 1) {
+          solutions.drFinishAll = solution.all
+          solutions.drFinishClasses = solution.classes
+        }
         const free = solveFreeFinish(scramble, checkpoints.dr, solution.length)
         if (free) {
           entity.optimalDrFinishFree = free.length

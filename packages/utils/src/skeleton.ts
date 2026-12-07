@@ -370,6 +370,12 @@ export function skeletonStateMoves(scramble: string, skeleton: string, frame?: S
 }
 
 /** Map moves found in the frame of `skeletonStateMoves` back to the original orientation. */
+/** Moves rotated into `frame` (DR axis UD, EO axis FB); inverse of `unframeMoves`. */
+export function frameMoves(moves: string[], frame: SkeletonFrame): string[] {
+  const sym = frameSymmetries(frame.drAxis, frame.eoAxis).find(x => !x.mirror)
+  return sym ? applySymmetry(moves, sym) : moves
+}
+
 export function unframeMoves(moves: string[], frame: SkeletonFrame): string[] {
   const sym = frameSymmetries(frame.drAxis, frame.eoAxis).find(x => !x.mirror)
   if (!sym)
