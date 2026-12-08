@@ -319,7 +319,7 @@ export class ProfileService {
     return competitions.filter(c => joinedEndlesses[c.id] > 0)
   }
 
-  async getUserSubmissions(user: Users, type: number, options: IPaginationOptions, currentUser?: Users) {
+  async getUserSubmissions(user: Users, type: number | undefined, options: IPaginationOptions, currentUser?: Users) {
     const qb = this.submissionsRepository
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.scramble', 'sc')
@@ -329,7 +329,7 @@ export class ProfileService {
     const queryBuilder = Submissions.withActivityCounts(qb)
       .where('s.user_id = :userId', { userId: user.id })
       .orderBy('s.created_at', 'DESC')
-    if (!Number.isNaN(type)) {
+    if (Number.isFinite(type)) {
       queryBuilder.andWhere('c.type = :type', { type })
     }
     const data = await paginate<Submissions>(queryBuilder, options)

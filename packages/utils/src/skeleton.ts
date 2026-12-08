@@ -1173,7 +1173,7 @@ function buildSteps(block: SkeletonBlock, kinds: SkeletonStepKind[]): SkeletonSt
 const FACE_AXIS: Record<string, number> = { U: 0, D: 0, R: 1, L: 1, F: 2, B: 2 }
 
 /** Move count after cancelling same-face moves, also across opposite faces (`R L R'` → `L`). */
-function cancelledLength(moves: string[]): number {
+export function cancelledLength(moves: string[]): number {
   const stack: { face: string, turns: number }[] = []
   for (const move of moves) {
     const m = /^([URFDLB])(2|')?$/.exec(move)
@@ -1198,7 +1198,14 @@ function cancelledLength(moves: string[]): number {
   return stack.length
 }
 
-/** Totals after cancellation between steps; `cancelled` counts the moves a step cancels with earlier ones. */
+function invertMoves(moves: string[]): string[] {
+  return moves.map(m => (m.endsWith('2') ? m : m.endsWith("'") ? m[0] : `${m}'`)).reverse()
+}
+
+/**
+ * Totals after cancellation between steps; `cancelled` counts the moves a step cancels with earlier ones.
+ * Once solved, the solution is `normal inverse⁻¹`, so the end of the normal moves cancels with the inverse.
+ */
 function applyCancellation(steps: SkeletonStep[]) {
   const normal: string[] = []
   const inverse: string[] = []
@@ -1206,7 +1213,9 @@ function applyCancellation(steps: SkeletonStep[]) {
   for (const step of steps) {
     normal.push(...step.normal)
     inverse.push(...step.inverse)
-    const next = cancelledLength(normal) + cancelledLength(inverse)
+    const next = step.stage === SkeletonStage.SOLVED
+      ? cancelledLength([...normal, ...invertMoves(inverse)])
+      : cancelledLength(normal) + cancelledLength(inverse)
     const cancelled = total + step.moves - next
     if (cancelled > 0)
       step.cancelled = cancelled

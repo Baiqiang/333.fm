@@ -106,7 +106,7 @@ export class ProfileController {
     @Param('id') id: string,
     @CurrentUser() currentUser: Users,
     @Query() paginationOption: PaginationDto,
-    @Query('type') type: number,
+    @Query('type') type?: number,
   ) {
     const user = await this.userService.findOne(id)
     if (!user) {

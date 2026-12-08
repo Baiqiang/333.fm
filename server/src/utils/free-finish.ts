@@ -7,7 +7,7 @@
  * min2phase, which is near-optimal: the result is an upper bound, not a proven optimum.
  */
 
-import { skeletonCube } from '@333fm/utils'
+import { cancelledLength, reverseTwists, skeletonCube } from '@333fm/utils'
 import { Cube } from 'insertionfinder'
 import min2phase from 'min2phase.js'
 
@@ -107,7 +107,7 @@ interface Candidate {
  * element of that axis group. `offset` is the move count change of the block, `merge` the per-face powers
  * the finish has to absorb, and `finish` maps a solution of the variant back onto the written skeleton.
  */
-function candidates(skeleton: string): Candidate[] | null {
+function parseSkeleton(skeleton: string): { normal: string[]; inverse: string[] } | null {
   const normal: string[] = []
   const inverse: string[] = []
   let inInverse = false
@@ -116,6 +116,20 @@ function candidates(skeleton: string): Candidate[] | null {
     else if (parseMove(token)) (inInverse ? inverse : normal).push(token)
     else return null
   }
+  return { normal, inverse }
+}
+
+/** Moves `finish` adds to the skeleton, cancelling with both its normal and (inverted) inverse moves. */
+function finishLength(skeleton: { normal: string[]; inverse: string[] }, finish: string[]): number {
+  const { normal, inverse } = skeleton
+  const solution = [...normal, ...finish, ...reverseTwists(inverse.join(' ')).split(' ').filter(Boolean)]
+  return cancelledLength(solution) - cancelledLength(normal) - cancelledLength(inverse)
+}
+
+function candidates(skeleton: string): Candidate[] | null {
+  const parsed = parseSkeleton(skeleton)
+  if (!parsed) return null
+  const { normal, inverse } = parsed
 
   const result: Candidate[] = [
     { skeleton: joinSkeleton(normal, inverse), offset: 0, axis: 0, merge: [0, 0], finish: f => f },
@@ -168,6 +182,7 @@ export function solveCancellingFinish(
   solveSkeleton: (skeleton: string, maxDepth: number) => string[] | null,
   accept: (axis: string, merge: number[]) => boolean = () => true,
 ): FinishSolution | null {
+  const parsed = parseSkeleton(skeleton)
   let best: FinishSolution | null = null
   let limit = below
   for (const c of candidates(skeleton) ?? []) {
@@ -175,8 +190,10 @@ export function solveCancellingFinish(
     if (merge.some(Boolean) && !accept(AXIS_FACES[c.axis], merge)) continue
     const solution = solveSkeleton(c.skeleton, limit - c.offset - 1)
     if (!solution) continue
-    limit = solution.length + c.offset
-    best = { length: limit, moves: simplify(c.finish(solution)) }
+    const moves = simplify(c.finish(solution))
+    // The finish may cancel deeper than the replaced block, e.g. `R2 U D'` into `D U' R'`.
+    limit = Math.min(solution.length + c.offset, finishLength(parsed!, moves))
+    best = { length: limit, moves }
   }
   return best
 }
