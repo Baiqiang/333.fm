@@ -33,6 +33,16 @@ export type PrinterImport =
   | { kind: 'random' }
   | { kind: 'scramble', scramble: string, title?: string }
 
+export interface PrinterImportRequest {
+  row: number
+  request: PrinterImport
+}
+
+export interface PrinterImportFailure {
+  row: number
+  code: PrinterErrorCode
+}
+
 export function positiveInteger(value: string | number): boolean {
   const number = Number(value)
   return Number.isSafeInteger(number) && number > 0

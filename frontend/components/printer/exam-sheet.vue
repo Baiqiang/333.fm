@@ -3,7 +3,7 @@ import type { PrinterScramble } from '~/utils/printer/scramble'
 import { maxExamMoves } from '~/utils/printer/paper'
 
 defineProps<{
-  title: string
+  title?: string
   scramble: PrinterScramble
 }>()
 
@@ -49,7 +49,7 @@ const candidateFields = ['tools.printer.exam.competitor', 'common.wcaId', 'tools
       </div>
 
       <div class="details">
-        <h3 class="exam-title">
+        <h3 v-if="title" class="exam-title">
           {{ title }}
         </h3>
         <div class="fields">

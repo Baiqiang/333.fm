@@ -3,11 +3,13 @@ import type { PrinterScramble } from './scramble'
 export const sheetModes = ['a4', 'slip', 'exam'] as const
 export const orientations = ['landscape', 'portrait'] as const
 export const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+export const notationPositions = ['above-image', 'below-image'] as const
 export const writingBoxOptions = [0, 3, 4] as const
-export const writingBoxPositions = ['below-notation', 'beside-image', 'below-image'] as const
+export const writingBoxPositions = ['below-notation', 'beside-image', 'beside-image-centered', 'below-image'] as const
 export type SheetMode = (typeof sheetModes)[number]
 export type Orientation = (typeof orientations)[number]
 export type Corner = (typeof corners)[number]
+export type NotationPosition = (typeof notationPositions)[number]
 export type WritingBoxes = (typeof writingBoxOptions)[number]
 export type WritingBoxPosition = (typeof writingBoxPositions)[number]
 
@@ -22,11 +24,14 @@ export interface SheetSettings {
   corner: Corner
   margin: number
   inverted: boolean
+  sixSlipsPerPage: boolean
   writingBoxes: WritingBoxes
   writingBoxSize: number
   writingBoxPosition: WritingBoxPosition
+  notationPosition: NotationPosition
   notationFontSize: number
   notationBold: boolean
+  showTitle: boolean
   titleFontSize: number
   diagramWidth: number
 }
@@ -38,11 +43,14 @@ export const defaultSheetSettings: SheetSettings = {
   corner: 'top-left',
   margin: 4,
   inverted: false,
+  sixSlipsPerPage: true,
   writingBoxes: 0,
   writingBoxSize: 5,
   writingBoxPosition: 'below-image',
+  notationPosition: 'above-image',
   notationFontSize: 8,
   notationBold: false,
+  showTitle: true,
   titleFontSize: 8,
   diagramWidth: 30,
 }
@@ -79,11 +87,14 @@ export function normalizeSheetSettings(value: unknown): SheetSettings {
     corner: corners.find(value => value === stored.corner) ?? defaultSheetSettings.corner,
     margin: sizeInRange(stored.margin, sheetSizeLimits.margin, defaultSheetSettings.margin),
     inverted: typeof stored.inverted === 'boolean' ? stored.inverted : defaultSheetSettings.inverted,
+    sixSlipsPerPage: typeof stored.sixSlipsPerPage === 'boolean' ? stored.sixSlipsPerPage : defaultSheetSettings.sixSlipsPerPage,
     writingBoxes: writingBoxOptions.find(value => value === stored.writingBoxes) ?? defaultSheetSettings.writingBoxes,
     writingBoxSize: sizeInRange(stored.writingBoxSize, sheetSizeLimits.writingBoxSize, defaultSheetSettings.writingBoxSize),
     writingBoxPosition: writingBoxPositions.find(value => value === stored.writingBoxPosition) ?? defaultSheetSettings.writingBoxPosition,
+    notationPosition: notationPositions.find(value => value === stored.notationPosition) ?? defaultSheetSettings.notationPosition,
     notationFontSize: sizeInRange(stored.notationFontSize, sheetSizeLimits.notationFontSize, defaultSheetSettings.notationFontSize),
     notationBold: typeof stored.notationBold === 'boolean' ? stored.notationBold : defaultSheetSettings.notationBold,
+    showTitle: typeof stored.showTitle === 'boolean' ? stored.showTitle : defaultSheetSettings.showTitle,
     titleFontSize: sizeInRange(stored.titleFontSize, sheetSizeLimits.titleFontSize, defaultSheetSettings.titleFontSize),
     diagramWidth: sizeInRange(stored.diagramWidth, sheetSizeLimits.diagramWidth, defaultSheetSettings.diagramWidth),
   }

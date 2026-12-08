@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SheetSettings } from '~/utils/printer/paper'
-import { corners, orientations, sheetModes, sheetSizeLimits, writingBoxOptions, writingBoxPositions } from '~/utils/printer/paper'
+import { corners, notationPositions, orientations, sheetModes, sheetSizeLimits, writingBoxOptions, writingBoxPositions } from '~/utils/printer/paper'
 
 const settings = defineModel<SheetSettings>({ required: true })
 const sizeFields = [
@@ -55,6 +55,14 @@ const sizeFields = [
             </select>
           </label>
           <label class="field">
+            <span>{{ $t('tools.printer.field.notationPosition') }}</span>
+            <select v-model="settings.notationPosition">
+              <option v-for="value in notationPositions" :key="value" :value="value">
+                {{ $t(`tools.printer.notationPosition.${value}`) }}
+              </option>
+            </select>
+          </label>
+          <label class="field">
             <span>{{ $t('tools.printer.field.writingBoxes') }}</span>
             <select v-model="settings.writingBoxes">
               <option v-for="value in writingBoxOptions" :key="value" :value="value">
@@ -71,34 +79,42 @@ const sizeFields = [
             </select>
           </label>
         </div>
-        <div class="flex flex-wrap gap-x-3 gap-y-2 border-t border-gray-200 pt-3">
-          <label class="flex items-center gap-1.5 text-sm">
-            <input v-model="settings.inverted" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
-            {{ $t('tools.printer.inverted') }}
-          </label>
-          <label class="flex items-center gap-1.5 text-sm">
-            <input v-model="settings.notationBold" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
-            {{ $t('tools.printer.notationBold') }}
-          </label>
-        </div>
-        <div class="space-y-2">
-          <template v-for="{ key, unit } in sizeFields" :key="key">
-            <label v-if="key !== 'writingBoxSize' || settings.writingBoxes" class="field">
-              <span class="flex items-center justify-between gap-2">
-                {{ $t(`tools.printer.${key}`) }}
-                <span class="text-xs text-gray-600 tabular-nums">{{ settings[key] }} {{ unit }}</span>
-              </span>
-              <input
-                v-model.number="settings[key]"
-                v-bind="sheetSizeLimits[key]"
-                type="range"
-                class="w-full accent-indigo-500"
-                :aria-valuetext="`${settings[key]} ${unit}`"
-              >
-            </label>
-          </template>
-        </div>
       </template>
+      <div class="flex flex-wrap gap-x-3 gap-y-2 border-t border-gray-200 pt-3">
+        <label v-if="settings.mode !== 'exam'" class="flex items-center gap-1.5 text-sm">
+          <input v-model="settings.inverted" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
+          {{ $t('tools.printer.inverted') }}
+        </label>
+        <label v-if="settings.mode !== 'exam'" class="flex items-center gap-1.5 text-sm">
+          <input v-model="settings.notationBold" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
+          {{ $t('tools.printer.notationBold') }}
+        </label>
+        <label class="flex items-center gap-1.5 text-sm">
+          <input v-model="settings.showTitle" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
+          {{ $t('tools.printer.showTitle') }}
+        </label>
+        <label v-if="settings.mode === 'slip'" class="flex items-center gap-1.5 text-sm">
+          <input v-model="settings.sixSlipsPerPage" type="checkbox" class="text-indigo-500 focus:ring-indigo-400">
+          {{ $t('tools.printer.sixSlipsPerPage') }}
+        </label>
+      </div>
+      <div v-if="settings.mode !== 'exam'" class="space-y-2">
+        <template v-for="{ key, unit } in sizeFields" :key="key">
+          <label v-if="(key !== 'writingBoxSize' || settings.writingBoxes) && (key !== 'titleFontSize' || settings.showTitle)" class="field">
+            <span class="flex items-center justify-between gap-2">
+              {{ $t(`tools.printer.${key}`) }}
+              <span class="text-xs text-gray-600 tabular-nums">{{ settings[key] }} {{ unit }}</span>
+            </span>
+            <input
+              v-model.number="settings[key]"
+              v-bind="sheetSizeLimits[key]"
+              type="range"
+              class="w-full accent-indigo-500"
+              :aria-valuetext="`${settings[key]} ${unit}`"
+            >
+          </label>
+        </template>
+      </div>
     </div>
   </section>
 </template>

@@ -29,9 +29,8 @@ function download(blob: Blob, filename: string) {
   }
 }
 
-async function renderPng(root: HTMLElement, element: HTMLElement, size: DOMRect): Promise<Blob> {
+async function renderPng(root: HTMLElement, element: HTMLElement, size: { width: number, height: number }): Promise<Blob> {
   const doc = root.ownerDocument
-  const page = element.parentElement === root ? element : element.parentElement
   const canvas = doc.createElement('canvas')
   canvas.width = Math.round(size.width * scale)
   canvas.height = Math.round(size.height * scale)
@@ -51,9 +50,9 @@ async function renderPng(root: HTMLElement, element: HTMLElement, size: DOMRect)
         const parent = node.parentElement
         if (parent === doc.body)
           return node !== root && !node.matches('style, link[rel="stylesheet"]')
-        if (parent === root)
-          return node !== page
-        return element !== page && parent === page && node !== element
+        if (parent && parent !== element && parent.contains(element) && root.contains(parent))
+          return !node.contains(element)
+        return false
       },
       onclone(clonedDoc, clonedElement) {
         const clonedRoot = clonedElement.closest<HTMLElement>('.printer-output')!
@@ -101,7 +100,10 @@ export async function exportSheets(
       const { number, roundNumber, title } = sheets[index]
       const label = roundNumber ? `R${roundNumber}-A${number}` : number
       const name = single ? filename : `${label}-${filenamePart(title) || 'FMC'}`
-      files.push({ name, blob: await renderPng(root, paper, paper.getBoundingClientRect()) })
+      // The PNG is a standalone slip even if its print slot scales it on A4.
+      const { width, height } = getComputedStyle(paper)
+      const size = { width: Number.parseFloat(width), height: Number.parseFloat(height) }
+      files.push({ name, blob: await renderPng(root, paper, size) })
     }
     if (isCurrent()) {
       for (const { name, blob } of files)

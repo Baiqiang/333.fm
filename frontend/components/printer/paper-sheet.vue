@@ -21,16 +21,20 @@ const styles = computed(() => ({
 }))
 
 function fitSlip() {
-  if (props.settings.mode !== 'slip' || !title.value)
+  if (props.settings.mode !== 'slip')
     return
 
   const { titleFontSize, margin, diagramWidth, writingBoxes, writingBoxSize, writingBoxPosition, orientation } = props.settings
-  const { fontWeight, fontFamily } = getComputedStyle(title.value)
-  const titleWidth = measurePaperText(props.sheet.title, `${fontWeight} ${titleFontSize}pt ${fontFamily}`)
+  let titleWidth = 0
+  if (title.value) {
+    const { fontWeight, fontFamily } = getComputedStyle(title.value)
+    titleWidth = measurePaperText(props.sheet.title, `${fontWeight} ${titleFontSize}pt ${fontFamily}`)
+  }
   const boxesWidth = (writingBoxes * writingBoxSize - Math.max(0, writingBoxes - 1) * 0.3
     + (writingBoxes === 4 ? 2.3 : 0)) * pixelsPerMm
+  const boxesBesideImage = writingBoxPosition.startsWith('beside-image')
   const diagramRow = diagramWidth * pixelsPerMm
-    + (writingBoxPosition === 'beside-image' && boxesWidth ? boxGap * pixelsPerMm + boxesWidth : 0)
+    + (boxesBesideImage && boxesWidth ? boxGap * pixelsPerMm + boxesWidth : 0)
   const contentWidth = Math.max(notationWidth.value + 4, titleWidth + 2, boxesWidth + 1, diagramRow + 2)
   slipWidth.value = Math.min(a4[orientation].width, contentWidth / pixelsPerMm + margin * 2)
 }
@@ -42,7 +46,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PrinterExamSheet v-if="settings.mode === 'exam'" :title="sheet.title" :scramble="sheet" />
+  <PrinterExamSheet v-if="settings.mode === 'exam'" :title="settings.showTitle ? sheet.title : undefined" :scramble="sheet" />
   <article
     v-else
     data-printer-paper
@@ -52,7 +56,11 @@ onMounted(() => {
     :data-inverted="settings.inverted"
     :style="styles"
   >
-    <div class="content" :data-box-position="settings.writingBoxes ? settings.writingBoxPosition : undefined">
+    <div
+      class="content"
+      :data-notation-position="settings.notationPosition"
+      :data-box-position="settings.writingBoxes ? settings.writingBoxPosition : undefined"
+    >
       <PrinterNotation
         class="paper-notation"
         :notation="sheet.notation"
@@ -60,8 +68,10 @@ onMounted(() => {
         :font-weight="settings.notationBold ? 700 : 400"
         @measure="notationWidth = $event"
       />
-      <PrinterCubeNet class="cube-diagram" :facelets="sheet.facelets" />
-      <h3 ref="title" class="title">
+      <div class="cube-diagram">
+        <PrinterCubeNet :facelets="sheet.facelets" />
+      </div>
+      <h3 v-if="settings.showTitle" ref="title" class="title">
         {{ sheet.title }}
       </h3>
       <div
@@ -112,25 +122,35 @@ onMounted(() => {
 }
 
 .content {
+  --notation-rows: "notation";
+  --diagram-row: "diagram";
+  --footer-rows: "title" "boxes";
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "notation" "diagram" "title" "boxes";
+  grid-template-areas: var(--notation-rows) var(--diagram-row) var(--footer-rows);
   width: 100%;
 }
 
-.content[data-box-position="below-notation"] {
-  grid-template-areas: "notation" "boxes" "diagram" "title";
+.content[data-notation-position="below-image"] {
+  grid-template-areas: var(--diagram-row) var(--notation-rows) var(--footer-rows);
 }
 
-.content[data-box-position="beside-image"] {
+.content[data-box-position="below-notation"] {
+  --notation-rows: "notation" "boxes";
+  --footer-rows: "title";
+}
+
+.content[data-box-position^="beside-image"] {
+  --notation-rows: "notation notation";
+  --diagram-row: "diagram boxes";
+  --footer-rows: "title title";
   grid-template-columns: var(--diagram-width) minmax(0, 1fr);
-  grid-template-areas: "notation notation" "diagram boxes" "title title";
   column-gap: var(--box-gap);
 }
 
-.paper[data-corner$="right"] .content[data-box-position="beside-image"] {
+.paper[data-corner$="right"] .content[data-box-position^="beside-image"] {
+  --diagram-row: "boxes diagram";
   grid-template-columns: minmax(0, 1fr) var(--diagram-width);
-  grid-template-areas: "notation notation" "boxes diagram" "title title";
 }
 
 .paper-notation {
@@ -139,10 +159,20 @@ onMounted(() => {
   line-height: 1.36;
 }
 
+.content[data-notation-position="below-image"] .paper-notation {
+  margin: 2.5mm 0 0;
+}
+
 .cube-diagram {
+  /* Keep grid alignment on the wrapper when html2canvas clones the SVG. */
   grid-area: diagram;
-  display: block;
+  align-self: start;
   width: var(--diagram-width);
+}
+
+.cube-diagram svg {
+  display: block;
+  width: 100%;
   height: auto;
 }
 
@@ -157,7 +187,7 @@ onMounted(() => {
 }
 
 .paper[data-corner$="right"] :is(.cube-diagram, .writing-boxes) {
-  margin-inline-start: auto;
+  justify-self: end;
 }
 
 .writing-boxes {
@@ -171,9 +201,17 @@ onMounted(() => {
   margin-block: 0 2.5mm;
 }
 
-.content[data-box-position="beside-image"] .writing-boxes {
+.content[data-notation-position="below-image"][data-box-position="below-notation"] .writing-boxes {
+  margin-block: 2.5mm 0;
+}
+
+.content[data-box-position^="beside-image"] .writing-boxes {
   align-self: start;
   margin-block-start: 0;
+}
+
+.content[data-box-position="beside-image-centered"] :is(.cube-diagram, .writing-boxes) {
+  align-self: center;
 }
 
 .writing-boxes span {
