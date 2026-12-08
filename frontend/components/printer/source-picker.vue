@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import type { PrinterErrorCode, PrinterImport } from '~/utils/printer/source'
+import type { PrinterImport, PrinterImportFailure, PrinterImportRequest } from '~/utils/printer/source'
 import { COMPETITION_TIMEZONE } from '~/composables/datetime'
 import { isHiddenPrinterCompetition, printerWeekPath } from '~/utils/printer/source'
 
 const props = defineProps<{
   importing?: PrinterImport['kind']
-  error?: PrinterErrorCode
+  errors: PrinterImportFailure[]
   initialRequest?: PrinterImport
   currentEventPath?: string
 }>()
 
 const emit = defineEmits<{
-  load: [request: PrinterImport | undefined]
+  load: [requests: PrinterImportRequest[]]
 }>()
 
 const sources = usePrinterSources()
@@ -30,13 +30,20 @@ const modes = [
 type Mode = typeof modes[number]['id']
 
 const mode = ref<Mode>('link')
-const link = ref('')
+const links = ref([''])
+const linkInputs = useTemplateRef<HTMLInputElement[]>('linkInputs')
 const linkedRequest = shallowRef<PrinterImport>()
 watch(() => props.initialRequest, (request) => {
   mode.value = 'link'
-  link.value = request?.kind === 'link' ? request.url : ''
+  links.value = [request?.kind === 'link' ? request.url : '']
   linkedRequest.value = request
 }, { immediate: true })
+
+async function addLink() {
+  links.value.push('')
+  await nextTick()
+  linkInputs.value?.at(-1)?.focus()
+}
 
 const ownerInput = ref('')
 const lookedUpOwner = ref('')
@@ -103,7 +110,7 @@ const request = computed<PrinterImport | undefined>(() => {
     case 'link':
       if (linkedRequest.value)
         return linkedRequest.value
-      url = link.value.trim()
+      url = links.value[0].trim()
       break
     case 'practice':
       url = practiceChoice.value && competitionPath(practiceChoice.value)
@@ -135,6 +142,19 @@ const request = computed<PrinterImport | undefined>(() => {
   return url ? { kind: 'link', url } : undefined
 })
 
+const requests = computed<PrinterImportRequest[]>((previous) => {
+  const entries: PrinterImportRequest[] = request.value ? [{ row: 0, request: request.value }] : []
+  if (mode.value === 'link') {
+    links.value.forEach((link, row) => {
+      const url = link.trim()
+      if (row && url)
+        entries.push({ row, request: { kind: 'link', url } })
+    })
+  }
+  // Adding an empty input should keep the currently loaded scrambles.
+  return previous && JSON.stringify(previous) === JSON.stringify(entries) ? previous : entries
+})
+
 watch(() => props.currentEventPath, (path) => {
   if (!path)
     return
@@ -153,10 +173,11 @@ watch(() => props.currentEventPath, (path) => {
 })
 
 onMounted(() => {
-  watch(request, (next, _, onCleanup) => {
-    const editing = (mode.value === 'link' && !linkedRequest.value) || mode.value === 'daily' || mode.value === 'weekly'
-    if (next?.kind === 'link' && editing) {
-      emit('load', undefined)
+  watch(requests, (next, _, onCleanup) => {
+    const editingLink = mode.value === 'link' && (!linkedRequest.value || next.some(entry => entry.row > 0))
+    const editingDate = (mode.value === 'daily' || mode.value === 'weekly') && request.value?.kind === 'link'
+    if (next.length && (editingLink || editingDate)) {
+      emit('load', [])
       const timer = window.setTimeout(() => emit('load', next), 300)
       onCleanup(() => window.clearTimeout(timer))
     }
@@ -184,18 +205,33 @@ onMounted(() => {
       </label>
     </div>
 
-    <div v-if="mode === 'link'" class="source-form">
-      <label class="field grow">
-        {{ $t('tools.printer.link') }}
-        <input
-          v-model="link"
-          inputmode="url"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="https://333.fm/practice/2008DONG06/14"
-          @input="linkedRequest = undefined"
+    <div v-if="mode === 'link'" class="space-y-2">
+      <div v-for="(_, row) in links" :key="row" class="source-form">
+        <label class="field grow">
+          <span :class="{ 'sr-only': row > 0 }">
+            {{ row ? $t('tools.printer.linkNumber', { number: row + 1 }) : $t('tools.printer.link') }}
+          </span>
+          <input
+            ref="linkInputs"
+            v-model="links[row]"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://333.fm/practice/2008DONG06/14"
+            @input="row === 0 && (linkedRequest = undefined)"
+          >
+        </label>
+        <button
+          v-if="row === links.length - 1"
+          type="button"
+          class="secondary justify-center"
+          :aria-label="$t('tools.printer.addLink')"
+          :title="$t('tools.printer.addLink')"
+          @click="addLink"
         >
-      </label>
+          <Icon name="mdi:plus" class="size-5" aria-hidden="true" />
+        </button>
+      </div>
     </div>
 
     <div v-else-if="mode === 'practice'" class="space-y-3">
@@ -332,7 +368,7 @@ onMounted(() => {
       <p class="text-sm text-gray-600">
         {{ $t('tools.printer.randomHelp') }}
       </p>
-      <button type="button" :disabled="!!importing" class="primary" @click="emit('load', { kind: 'random' })">
+      <button type="button" :disabled="!!importing" class="primary" @click="emit('load', requests)">
         <Icon name="mdi:shuffle-variant" aria-hidden="true" />
         {{ $t('tools.printer.generate') }}
       </button>
@@ -342,11 +378,14 @@ onMounted(() => {
       <Spinner class="size-4 border-2" />
       {{ $t(importing === 'random' ? 'tools.printer.generating' : 'tools.printer.loadingScrambles') }}
     </p>
-    <div v-else-if="error" class="mt-3 flex flex-wrap items-center gap-2">
-      <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-        {{ t(`tools.printer.error.${error}`) }}
+    <div v-else-if="errors.length" class="mt-3 space-y-1">
+      <p v-for="{ row, code } in errors" :key="row" role="alert" class="text-sm text-red-600 dark:text-red-400">
+        <span v-if="mode === 'link' && links.length > 1" class="font-medium">
+          {{ $t('tools.printer.linkNumber', { number: row + 1 }) }} ·
+        </span>
+        {{ t(`tools.printer.error.${code}`) }}
       </p>
-      <button v-if="error === 'network' && request" type="button" class="text-sm text-indigo-700 underline dark:text-indigo-300" @click="emit('load', request)">
+      <button v-if="errors.some(({ code }) => code === 'network')" type="button" class="text-sm text-indigo-700 underline dark:text-indigo-300" @click="emit('load', requests)">
         {{ $t('tools.printer.retry') }}
       </button>
     </div>

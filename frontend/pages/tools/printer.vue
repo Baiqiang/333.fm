@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PrinterSheetContent } from '~/utils/printer/paper'
-import type { PrinterErrorCode, PrinterImport } from '~/utils/printer/source'
+import type { PrinterImport, PrinterImportFailure, PrinterImportRequest } from '~/utils/printer/source'
 import { competitionName } from '~/utils/competition'
 import { defaultSheetSettings, examSheetLayout, normalizeSheetSettings, SHEET_SETTINGS_KEY } from '~/utils/printer/paper'
 import { printerImportFromUrl } from '~/utils/printer/source'
@@ -28,46 +28,65 @@ const effectiveSettings = computed(() => settings.value.mode === 'exam'
 
 useSeoMeta({ title: () => t('tools.printer.title') })
 
-const batch = shallowRef<Awaited<ReturnType<typeof sources.load>>>()
+type PrinterBatch = Awaited<ReturnType<typeof sources.load>>
+const batches = shallowRef<{ row: number, batch: PrinterBatch }[]>([])
 const selected = ref(new Set<string>())
 const active = ref('')
 const importing = ref<PrinterImport['kind']>()
-const importError = ref<PrinterErrorCode>()
+const importErrors = shallowRef<PrinterImportFailure[]>([])
 const outputError = ref<OutputAction>()
 const outputAction = ref<OutputAction>()
 const output = useTemplateRef('output')
+const preview = useTemplateRef('preview')
 const initialRequest = computed(() => route.path === '/tools/printer' ? printerImportFromUrl(route.fullPath) : undefined)
 const currentEventPath = ref<string>()
 let pending: AbortController | undefined
 
-async function load(request: PrinterImport | undefined) {
+function sheetKey(row: number, key: string) {
+  return `${row}:${key}`
+}
+
+async function load(requests: PrinterImportRequest[]) {
   pending?.abort()
   pending = undefined
-  importing.value = request?.kind
-  importError.value = undefined
+  importing.value = requests[0]?.request.kind
+  importErrors.value = []
   outputError.value = undefined
-  batch.value = undefined
+  batches.value = []
   selected.value = new Set()
   active.value = ''
-  if (!request)
+  if (!requests.length)
     return
 
   const controller = new AbortController()
   const { signal } = controller
   pending = controller
   try {
-    const next = await sources.load(request, signal)
+    const results = await Promise.allSettled(requests.map(({ request }) => sources.load(request, signal)))
     if (signal.aborted)
       return
-    batch.value = next
-    if (request.kind === 'ongoing')
-      currentEventPath.value = next.path
-    selected.value = new Set(next.target ? [next.target] : next.scrambles.map(item => item.key))
-    active.value = next.target ?? next.scrambles[0].key
-  }
-  catch (error) {
-    if (!signal.aborted)
-      importError.value = printerErrorCode(error)
+
+    const loaded: typeof batches.value = []
+    const errors: PrinterImportFailure[] = []
+    const selectedKeys = new Set<string>()
+    for (const [index, result] of results.entries()) {
+      const { row, request } = requests[index]
+      if (result.status === 'rejected') {
+        errors.push({ row, code: printerErrorCode(result.reason) })
+        continue
+      }
+
+      const batch = result.value
+      loaded.push({ row, batch })
+      if (request.kind === 'ongoing')
+        currentEventPath.value = batch.path
+      const keys = batch.target ? [batch.target] : batch.scrambles.map(item => item.key)
+      keys.forEach(key => selectedKeys.add(sheetKey(row, key)))
+    }
+    batches.value = loaded
+    importErrors.value = errors
+    selected.value = selectedKeys
+    active.value = selectedKeys.values().next().value ?? ''
   }
   finally {
     if (pending === controller) {
@@ -79,41 +98,54 @@ async function load(request: PrinterImport | undefined) {
 
 onBeforeUnmount(() => pending?.abort())
 
-function attemptLabel(sheet: PrinterSheetContent) {
+function attemptLabel(batch: PrinterBatch, sheet: PrinterBatch['scrambles'][number]) {
   if (sheet.roundNumber)
     return t('tools.printer.roundAttempt', { round: sheet.roundNumber, number: sheet.number })
-  if (batch.value?.kind === 'endless')
+  if (batch.kind === 'endless')
     return t('endless.level', { level: sheet.number })
   return t('tools.printer.scrambleNumber', { number: sheet.number })
 }
 
-const batchTitle = computed(() => {
-  const value = batch.value
-  return value?.competition ? competitionName(value.competition, undefined, i18n) : value?.name
-})
+function sourceTitle(batch: PrinterBatch) {
+  return batch.competition ? competitionName(batch.competition, undefined, i18n) : batch.name
+}
 
-const sheets = computed<PrinterSheetContent[]>(() => {
-  const value = batch.value
-  if (!value)
-    return []
+const sheets = computed<(PrinterSheetContent & { label: string, path?: string })[]>(() => {
+  return batches.value.flatMap(({ row, batch }) => {
+    const name = sourceTitle(batch)
+    return batch.scrambles.map((scramble) => {
+      let title = name || t('tools.printer.scrambleNumber', { number: scramble.number })
+      if (batch.kind === 'endless' && batch.competition)
+        title = competitionName(batch.competition, scramble, i18n)
+      else if (batch.kind === 'random')
+        title = t('tools.printer.randomTitle')
+      else if (scramble.roundNumber)
+        title = `${title} · R${scramble.roundNumber}-A${scramble.number}`
+      else if (batch.kind !== 'scramble' && batch.kind !== 'finder' && (batch.kind !== 'daily' || batch.scrambles.length > 1))
+        title = `${title} · #${scramble.number}`
 
-  return value.scrambles.map((scramble) => {
-    let title = batchTitle.value || t('tools.printer.scrambleNumber', { number: scramble.number })
-    if (value.kind === 'endless' && value.competition)
-      title = competitionName(value.competition, scramble, i18n)
-    else if (value.kind === 'random')
-      title = t('tools.printer.randomTitle')
-    else if (scramble.roundNumber)
-      title = `${title} · R${scramble.roundNumber}-A${scramble.number}`
-    else if (value.kind !== 'scramble' && value.kind !== 'finder' && (value.kind !== 'daily' || value.scrambles.length > 1))
-      title = `${title} · #${scramble.number}`
-    return { ...scramble, title }
+      const key = sheetKey(row, scramble.key)
+      const label = batches.value.length > 1 ? title : attemptLabel(batch, scramble)
+      return { ...scramble, key, title, label, path: batch.path }
+    })
   })
 })
-const preview = computed(() => sheets.value.find(sheet => sheet.key === active.value))
 const chosen = computed(() => sheets.value.filter(sheet => selected.value.has(sheet.key)))
+const slipMode = computed(() => settings.value.mode === 'slip')
+const activeSheet = computed(() => slipMode.value
+  ? chosen.value.find(sheet => sheet.key === active.value) ?? chosen.value[0]
+  : sheets.value.find(sheet => sheet.key === active.value))
+const previewSheets = computed(() => slipMode.value ? chosen.value : activeSheet.value ? [activeSheet.value] : [])
 const allSelected = computed(() => sheets.value.length === chosen.value.length)
 const outputDisabled = computed(() => !chosen.value.length || !!importing.value || !!outputAction.value)
+
+async function focusSheet(key: string) {
+  active.value = key
+  if (slipMode.value) {
+    await nextTick()
+    preview.value?.scrollToSlip(key)
+  }
+}
 
 function toggleSheet(key: string) {
   outputError.value = undefined
@@ -136,7 +168,8 @@ async function produceOutput(action: OutputAction) {
     return
 
   const selectedSheets = chosen.value
-  const title = batchTitle.value || t('tools.printer.title')
+  const batchTitle = batches.value.length === 1 ? sourceTitle(batches.value[0].batch) : undefined
+  const title = batchTitle || t('tools.printer.title')
   const locale = i18n.locale.value
   const { orientation } = effectiveSettings.value
   const isCurrent = () => root.isConnected && chosen.value === selectedSheets
@@ -177,7 +210,7 @@ async function produceOutput(action: OutputAction) {
       <PrinterSourcePicker
         :inert="!!outputAction"
         :importing="importing"
-        :error="importError"
+        :errors="importErrors"
         :initial-request="initialRequest"
         :current-event-path="currentEventPath"
         @load="load"
@@ -192,8 +225,8 @@ async function produceOutput(action: OutputAction) {
                   {{ $t('tools.printer.preview') }}
                 </h2>
                 <NuxtLink
-                  v-if="batch?.path"
-                  :to="batch.path"
+                  v-if="activeSheet?.path"
+                  :to="activeSheet.path"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="inline-flex items-center gap-1 text-sm text-indigo-700 hover:underline dark:text-indigo-300"
@@ -240,23 +273,35 @@ async function produceOutput(action: OutputAction) {
                   v-for="sheet in sheets"
                   :key="sheet.key"
                   class="inline-flex items-center gap-2 border px-2 py-1.5 text-sm"
-                  :class="active === sheet.key ? 'bg-indigo-50 border-indigo-400' : 'border-gray-200'"
+                  :class="activeSheet?.key === sheet.key ? 'bg-indigo-50 border-indigo-400' : 'border-gray-200'"
                 >
                   <input
                     type="checkbox"
-                    :aria-label="`${$t('tools.printer.includeScramble')} · ${attemptLabel(sheet)}`"
+                    :aria-label="`${$t('tools.printer.includeScramble')} · ${sheet.label}`"
                     :checked="selected.has(sheet.key)"
                     class="text-indigo-600 focus:ring-indigo-400"
                     @change="toggleSheet(sheet.key)"
                   >
-                  <button type="button" :aria-pressed="active === sheet.key" class="hover:underline" @click="active = sheet.key">
-                    {{ attemptLabel(sheet) }}
+                  <button
+                    type="button"
+                    :aria-pressed="activeSheet?.key === sheet.key"
+                    :disabled="slipMode && !selected.has(sheet.key)"
+                    class="enabled:hover:underline"
+                    @click="focusSheet(sheet.key)"
+                  >
+                    {{ sheet.label }}
                   </button>
                 </div>
               </div>
             </div>
           </div>
-          <PrinterPreview :sheet="preview" :settings="effectiveSettings" />
+          <PrinterPreview
+            ref="preview"
+            :sheets="previewSheets"
+            :settings="effectiveSettings"
+            :active-key="slipMode && chosen.length > 1 ? activeSheet?.key : undefined"
+            :has-source="sheets.length > 0"
+          />
         </section>
       </div>
     </div>
