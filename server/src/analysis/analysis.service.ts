@@ -31,7 +31,7 @@ import { solveEODR } from '@/utils/eo-dr'
 import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 18
+export const ANALYSIS_VERSION = 19
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30

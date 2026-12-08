@@ -60,25 +60,33 @@ function blockMoves(axis: number, powers: number[]): string[] {
   })
 }
 
-/** Trailing same-axis moves of `moves`, as per-face powers. */
-function tailBlock(moves: string[]): { axis: number; powers: number[]; size: number } | null {
-  const last = moves.length ? parseMove(moves[moves.length - 1]) : null
-  if (!last) return null
-  const powers = [0, 0]
-  let size = 0
-  for (let i = moves.length - 1; i >= 0; i--) {
-    const m = parseMove(moves[i])
-    if (!m || m.axis !== last.axis) break
-    powers[m.face] = (powers[m.face] + m.power) % 4
-    size++
+interface Block {
+  axis: number
+  powers: number[]
+  size: number
+}
+
+/** Up to `count` trailing same-axis blocks of `moves`, last first, as per-face powers. */
+function tailBlocks(moves: string[], count: number): Block[] {
+  const blocks: Block[] = []
+  let i = moves.length - 1
+  while (blocks.length < count && i >= 0) {
+    const axis = parseMove(moves[i])!.axis
+    const block: Block = { axis, powers: [0, 0], size: 0 }
+    for (; i >= 0 && parseMove(moves[i])!.axis === axis; i--) {
+      const m = parseMove(moves[i])!
+      block.powers[m.face] = (block.powers[m.face] + m.power) % 4
+      block.size++
+    }
+    blocks.push(block)
   }
-  return { axis: last.axis, powers, size }
+  return blocks
 }
 
 /** Merges consecutive moves on the same axis. */
 function simplify(moves: string[]): string[] {
   const result: string[] = []
-  for (let i = 0; i < moves.length; ) {
+  for (let i = 0; i < moves.length;) {
     const axis = parseMove(moves[i])!.axis
     const powers = [0, 0]
     for (; i < moves.length && parseMove(moves[i])!.axis === axis; i++) {
@@ -94,19 +102,18 @@ function joinSkeleton(normal: string[], inverse: string[]): string {
   return [...normal, ...(inverse.length ? ['(', ...inverse, ')'] : [])].join(' ')
 }
 
+interface Merge {
+  axis: number
+  powers: number[]
+}
+
 interface Candidate {
   skeleton: string
   offset: number
-  axis: number
-  merge: number[]
+  merges: Merge[]
   finish: (f: string[]) => string[]
 }
 
-/**
- * The skeleton itself plus every variant whose trailing same-axis block of N or P is replaced by another
- * element of that axis group. `offset` is the move count change of the block, `merge` the per-face powers
- * the finish has to absorb, and `finish` maps a solution of the variant back onto the written skeleton.
- */
 function parseSkeleton(skeleton: string): { normal: string[]; inverse: string[] } | null {
   const normal: string[] = []
   const inverse: string[] = []
@@ -126,49 +133,58 @@ function finishLength(skeleton: { normal: string[]; inverse: string[] }, finish:
   return cancelledLength(solution) - cancelledLength(normal) - cancelledLength(inverse)
 }
 
-function candidates(skeleton: string): Candidate[] | null {
+/**
+ * The skeleton itself plus every variant where, on N or P, the last `depth` same-axis blocks are cut: the
+ * deepest one is replaced by another element of its axis group and the later ones are dropped. `offset` is
+ * the move count change, `merges` the per-axis powers the finish has to absorb (in finish order), and
+ * `finish` maps a solution of the variant back onto the written skeleton.
+ */
+function candidates(skeleton: string, depth: number): Candidate[] | null {
   const parsed = parseSkeleton(skeleton)
   if (!parsed) return null
   const { normal, inverse } = parsed
 
-  const result: Candidate[] = [
-    { skeleton: joinSkeleton(normal, inverse), offset: 0, axis: 0, merge: [0, 0], finish: f => f },
-  ]
+  const result: Candidate[] = [{ skeleton: joinSkeleton(normal, inverse), offset: 0, merges: [], finish: f => f }]
   for (const side of ['normal', 'inverse'] as const) {
     const moves = side === 'normal' ? normal : inverse
-    const block = tailBlock(moves)
-    if (!block) continue
-    const kept = moves.slice(0, moves.length - block.size)
-    for (let a = 0; a < 4; a++) {
-      for (let b = 0; b < 4; b++) {
-        if (a === block.powers[0] && b === block.powers[1]) continue
-        const replaced = [...kept, ...blockMoves(block.axis, [a, b])]
-        const offset = blockMoves(block.axis, [a, b]).length - block.size
-        if (side === 'normal') {
-          const merge = [a - block.powers[0], b - block.powers[1]]
-          const moves = blockMoves(block.axis, merge)
+    const blocks = tailBlocks(moves, depth)
+    let size = 0
+    blocks.forEach((block, level) => {
+      size += block.size
+      const kept = moves.slice(0, moves.length - size)
+      const dropped = blocks.slice(0, level)
+      for (let a = 0; a < 4; a++) {
+        for (let b = 0; b < 4; b++) {
+          if (a === block.powers[0] && b === block.powers[1]) continue
+          const replaced = [...kept, ...blockMoves(block.axis, [a, b])]
+          const offset = blockMoves(block.axis, [a, b]).length - size
+          // Normal: F = (dropped blocks)⁻¹ · original⁻¹ · new · G; inverse: F = G · new⁻¹ · original · dropped blocks.
+          const merges: Merge[] =
+            side === 'normal'
+              ? [
+                  ...dropped.map(d => ({ axis: d.axis, powers: d.powers.map(p => -p) })),
+                  { axis: block.axis, powers: [a - block.powers[0], b - block.powers[1]] },
+                ]
+              : [{ axis: block.axis, powers: [block.powers[0] - a, block.powers[1] - b] }, ...[...dropped].reverse()]
+          const extra = merges.flatMap(m => blockMoves(m.axis, m.powers))
           result.push({
-            skeleton: joinSkeleton(replaced, inverse),
+            skeleton: side === 'normal' ? joinSkeleton(replaced, inverse) : joinSkeleton(normal, replaced),
             offset,
-            axis: block.axis,
-            merge,
-            finish: f => [...moves, ...f],
-          })
-        } else {
-          const merge = [block.powers[0] - a, block.powers[1] - b]
-          const moves = blockMoves(block.axis, merge)
-          result.push({
-            skeleton: joinSkeleton(normal, replaced),
-            offset,
-            axis: block.axis,
-            merge,
-            finish: f => [...f, ...moves],
+            merges,
+            finish: side === 'normal' ? f => [...extra, ...f] : f => [...f, ...extra],
           })
         }
       }
-    }
+    })
   }
   return result
+}
+
+function accepted(c: Candidate, accept: (axis: string, merge: number[]) => boolean): boolean {
+  return c.merges.every(m => {
+    const merge = m.powers.map(p => ((p % 4) + 4) % 4)
+    return !merge.some(Boolean) || accept(AXIS_FACES[m.axis], merge)
+  })
 }
 
 /**
@@ -181,13 +197,13 @@ export function solveCancellingFinish(
   below: number,
   solveSkeleton: (skeleton: string, maxDepth: number) => string[] | null,
   accept: (axis: string, merge: number[]) => boolean = () => true,
+  depth = 1,
 ): FinishSolution | null {
   const parsed = parseSkeleton(skeleton)
   let best: FinishSolution | null = null
   let limit = below
-  for (const c of candidates(skeleton) ?? []) {
-    const merge = c.merge.map(p => ((p % 4) + 4) % 4)
-    if (merge.some(Boolean) && !accept(AXIS_FACES[c.axis], merge)) continue
+  for (const c of candidates(skeleton, depth) ?? []) {
+    if (!accepted(c, accept)) continue
     const solution = solveSkeleton(c.skeleton, limit - c.offset - 1)
     if (!solution) continue
     const moves = simplify(c.finish(solution))
@@ -210,9 +226,8 @@ export function allCancellingFinishes(
   accept: (axis: string, merge: number[]) => boolean = () => true,
 ): string[][] | null {
   const seen = new Map<string, string[]>()
-  for (const c of candidates(skeleton) ?? []) {
-    const merge = c.merge.map(p => ((p % 4) + 4) % 4)
-    if (merge.some(Boolean) && !accept(AXIS_FACES[c.axis], merge)) continue
+  for (const c of candidates(skeleton, 1) ?? []) {
+    if (!accepted(c, accept)) continue
     if (length - c.offset < 0) continue
     const solutions = solveAll(c.skeleton, length - c.offset)
     if (!solutions) return null
@@ -224,15 +239,24 @@ export function allCancellingFinishes(
   return [...seen.values()]
 }
 
-/** Like `solveCancellingFinish`, without restricting the finish to any group (min2phase, an upper bound). */
+/**
+ * Like `solveCancellingFinish`, without restricting the finish to any group (min2phase, an upper bound).
+ * Also cuts two blocks deep, e.g. undoing `D2 L` of N with a finish starting `L' D2`.
+ */
 export function solveFreeFinish(
   scramble: string,
   skeleton: string,
   below: number,
   probeMax = 3000,
 ): FinishSolution | null {
-  return solveCancellingFinish(skeleton, below, (variant, maxDepth) => {
-    const cube = skeletonCube(scramble, variant)
-    return cube && solve(cube, maxDepth, probeMax)
-  })
+  return solveCancellingFinish(
+    skeleton,
+    below,
+    (variant, maxDepth) => {
+      const cube = skeletonCube(scramble, variant)
+      return cube && solve(cube, maxDepth, probeMax)
+    },
+    () => true,
+    2,
+  )
 }
