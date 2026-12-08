@@ -20,6 +20,7 @@ export function useToolNavs() {
   return computed<NavEntry[]>(() => [
     { title: t('if.title'), path: '/if', icon: 'mdi:wave-arrow-up' },
     { title: t('sf.title'), path: '/sf', icon: 'mdi:layers-outline' },
+    { title: t('tools.printer.title'), path: '/tools/printer', icon: 'mdi:printer-outline' },
     { title: t('tools.drCaseRecognizer.title'), path: '/tools/dr-case-recognizer', icon: 'mdi:eye-outline' },
     { title: t('tools.htrSubsetStats.title'), path: '/tools/htr-subset-stats', icon: 'mdi:chart-bar' },
     { title: t('tools.htrTriggers.title'), path: '/tools/htr-subset-lengths', icon: 'mdi:table-search' },

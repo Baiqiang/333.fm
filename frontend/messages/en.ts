@@ -1,6 +1,7 @@
 import frPracticeEn from './fr-practice-en'
 import pensukeHelpEn from './pensuke-help-en'
 import pensukePracticeEn from './pensuke-practice-en'
+import printerEn from './printer-en'
 
 export default {
   title: 'Fewest Moves',
@@ -767,6 +768,7 @@ export default {
     },
   },
   tools: {
+    printer: printerEn,
     solutionStats: {
       title: 'Solution Step Stats',
       description: 'Statistics of EO, DR and HTR steps recognized from the comments of public solutions. Optimal values are in parentheses.',

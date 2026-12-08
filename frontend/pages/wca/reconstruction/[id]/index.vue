@@ -232,7 +232,11 @@ async function syncWcaData() {
           :name="tab.label"
           :hash="tab.hash"
         >
-          <ScrambleDisplay v-if="tab.scramble" :scramble="tab.scramble.scramble" />
+          <ScrambleDisplay
+            v-if="tab.scramble"
+            :scramble="tab.scramble.scramble"
+            :print-source="`/wca/reconstruction/${wcaCompetitionId}#${tab.hash}`"
+          />
 
           <div v-if="getUserAttemptMoves(tab.roundNumber, tab.scrambleNumber) != null" class="text-xs flex items-center gap-1 my-1">
             <template v-if="getUserAttemptMoves(tab.roundNumber, tab.scrambleNumber)! > 0">
