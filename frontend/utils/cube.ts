@@ -2,14 +2,39 @@ export { reverseTwists } from '@333fm/utils'
 
 export type Axis = 'x' | 'y' | 'z'
 
-export const FACE_COLORS: Record<string, string> = {
-  U: '#ffffff',
-  D: '#ffe000',
-  L: '#ff7b00',
-  R: '#dd0000',
-  F: '#00aa44',
-  B: '#0066dd',
-}
+export const CUBE_FACES = ['U', 'D', 'L', 'R', 'F', 'B'] as const
+export type CubeFace = typeof CUBE_FACES[number]
+export type CubeColors = Record<CubeFace, string>
+
+export const CUBE_COLOR_SCHEMES = {
+  popular: {
+    U: '#ffffff',
+    D: '#ffff00',
+    L: '#ffa500',
+    R: '#ff0000',
+    F: '#008000',
+    B: '#0000ff',
+  },
+  candy: {
+    U: '#fff8f0',
+    D: '#ffe66d',
+    L: '#ffb38a',
+    R: '#ff7aa2',
+    F: '#7ee0b0',
+    B: '#8ab6ff',
+  },
+  highContrast: {
+    U: '#ffffff',
+    D: '#ffee00',
+    L: '#ff7f00',
+    R: '#c00000',
+    F: '#00d000',
+    B: '#0040ff',
+  },
+} satisfies Record<string, CubeColors>
+export type CubeColorScheme = keyof typeof CUBE_COLOR_SCHEMES
+
+export const FACE_COLORS: CubeColors = CUBE_COLOR_SCHEMES.popular
 
 export const BODY_COLOR = '#1a1a1a'
 export const GRAY_COLOR = '#808080'
@@ -122,14 +147,16 @@ export function filterColor(
   fl: string,
   frOptions?: { axis: FrAxisKey, emphasis: FrEmphasis, leaveSlice?: boolean },
   pensukeOptions?: { lsAxis: PensukeLsAxis, brFacePair: PensukeBrFacePair },
+  colors: CubeColors = FACE_COLORS,
 ): string {
+  const faceColor = colors[face as CubeFace]
   if (filter === 'pensuke-br' && pensukeOptions) {
     if (isCenter(x, y, z))
       return GRAY_COLOR
     if (isPensukeBrRingSticker(x, y, z, pensukeOptions.lsAxis, pensukeOptions.brFacePair))
-      return FACE_COLORS[face]
+      return faceColor
     if (isPensukeBrCornerSticker(x, y, z, pensukeOptions.lsAxis, pensukeOptions.brFacePair))
-      return FACE_COLORS[face]
+      return faceColor
     if (isEdge(x, y, z))
       return GRAY_COLOR
     if (isCornerCubie(x, y, z))
@@ -138,24 +165,24 @@ export function filterColor(
   }
   if (filter === 'fr' && frOptions) {
     if (isCenter(x, y, z))
-      return FACE_COLORS[face]
+      return faceColor
     if (frOptions.emphasis === 'corners' && isEdge(x, y, z))
       return GRAY_COLOR
     if (frOptions.emphasis === 'edges' && isCornerCubie(x, y, z))
       return BODY_COLOR
     if (frOptions.emphasis === 'axis' && frOptions.leaveSlice !== false && isFrIgnoredSliceEdge(x, y, z))
       return GRAY_COLOR
-    return FACE_COLORS[face]
+    return faceColor
   }
   if (filter !== 'dr')
-    return FACE_COLORS[face]
+    return faceColor
   if (isCenter(x, y, z))
-    return FACE_COLORS[face]
+    return faceColor
   if (face === 'U' || face === 'D')
     return '#ffffff'
   if (isEdge(x, y, z) && isESliceEdge(x, y, z, fl)) {
     if (face === 'F' || face === 'B')
-      return FACE_COLORS[face]
+      return faceColor
   }
   return GRAY_COLOR
 }

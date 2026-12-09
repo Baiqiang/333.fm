@@ -11,8 +11,15 @@ export const SCRAMBLE_CUBE_MODES = ['always', 'finished', 'each'] as const
 
 export type ScrambleCubeMode = (typeof SCRAMBLE_CUBE_MODES)[number]
 
+export const CUBE_FACES = ['U', 'D', 'L', 'R', 'F', 'B'] as const
+
+export type CubeFace = (typeof CUBE_FACES)[number]
+
+export type CubeColors = Partial<Record<CubeFace, string>>
+
 export interface UserPreferences {
   scrambleCubeMode?: ScrambleCubeMode
+  cubeColors?: CubeColors
 }
 
 @Entity()

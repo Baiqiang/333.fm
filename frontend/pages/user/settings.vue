@@ -19,5 +19,14 @@ useSeoMeta({
       </div>
       <ScrambleCubeModeOptions />
     </div>
+    <div class="bg-white shadow-md p-4 mt-4">
+      <div class="font-medium">
+        {{ $t('settings.cubeColors') }}
+      </div>
+      <div class="text-sm text-gray-500 mb-3">
+        {{ $t('settings.cubeColorsDescription') }}
+      </div>
+      <CubeColorOptions />
+    </div>
   </div>
 </template>

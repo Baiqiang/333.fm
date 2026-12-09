@@ -9,6 +9,7 @@ export type ScrambleCubeMode = typeof SCRAMBLE_CUBE_MODES[number]
 
 export interface UserPreferences {
   scrambleCubeMode?: ScrambleCubeMode
+  cubeColors?: Partial<CubeColors>
 }
 
 export interface User {

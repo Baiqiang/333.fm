@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<{
   leaveSlice: true,
 })
 
+const cubeColors = useCubeColors()
 const cubeElement = ref<HTMLElement>()
 const { width } = useElementSize(cubeElement)
 let scene: Scene
@@ -92,7 +93,7 @@ function buildFaceColors(fl: string) {
     ? { axis: props.frAxis, emphasis: props.frEmphasis, leaveSlice: props.leaveSlice }
     : undefined
   for (const { i, x, y, z, axis, dir } of faceletPositions)
-    push(x, y, z, axis, dir, colorToHex(filterColor(props.filter, fl[i], x, y, z, fl, frOptions)))
+    push(x, y, z, axis, dir, colorToHex(filterColor(props.filter, fl[i], x, y, z, fl, frOptions, undefined, cubeColors.value)))
   return colors
 }
 
@@ -304,7 +305,7 @@ function render() {
 }
 
 watch(
-  () => [facelet.value, props.filter, props.frAxis, props.frEmphasis, props.leaveSlice] as const,
+  () => [facelet.value, props.filter, props.frAxis, props.frEmphasis, props.leaveSlice, cubeColors.value] as const,
   () => {
     if (!sceneReady)
       return

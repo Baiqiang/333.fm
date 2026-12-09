@@ -17,3 +17,8 @@ export function usePreference<K extends keyof UserPreferences>(key: K, defaultVa
     },
   })
 }
+
+export function useCubeColors() {
+  const custom = usePreference('cubeColors', {})
+  return computed<CubeColors>(() => ({ ...FACE_COLORS, ...custom.value }))
+}

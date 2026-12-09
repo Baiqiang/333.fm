@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   brFacePair: 'fb',
 })
 
+const colors = useCubeColors()
 const container = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const { width: containerWidth } = useElementSize(container)
@@ -104,7 +105,7 @@ function buildQuads(): Quad[] {
     ? { lsAxis: props.lsAxis, brFacePair: props.brFacePair }
     : undefined
   for (const { i, x, y, z, axis, dir } of faceletPositions)
-    addSticker(x, y, z, axis, dir, filterColor(props.filter, fl[i], x, y, z, fl, frOptions, pensukeOptions))
+    addSticker(x, y, z, axis, dir, filterColor(props.filter, fl[i], x, y, z, fl, frOptions, pensukeOptions, colors.value))
   return quads
 }
 
@@ -169,7 +170,7 @@ function draw() {
   }
 }
 
-watch([facelet, containerWidth], draw)
+watch([facelet, containerWidth, colors], draw)
 
 onMounted(() => {
   nextTick(draw)

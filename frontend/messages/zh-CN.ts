@@ -267,6 +267,21 @@ export default {
         description: '默认全部隐藏，点击只显示当前打乱。',
       },
     },
+    cubeColors: '魔方配色',
+    cubeColorsDescription: '自定义魔方六个面的颜色，用于展开图和 3D 魔方。',
+    cubeColorSchemes: {
+      popular: '经典（默认）',
+      candy: '糖果色',
+      highContrast: '高对比度',
+    },
+    cubeColorFaces: {
+      U: '上',
+      D: '下',
+      L: '左',
+      R: '右',
+      F: '前',
+      B: '后',
+    },
   },
   user: {
     profile: '我的主页',

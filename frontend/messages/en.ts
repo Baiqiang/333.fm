@@ -267,6 +267,21 @@ export default {
         description: 'Hidden by default; clicking reveals only that scramble.',
       },
     },
+    cubeColors: 'Cube color scheme',
+    cubeColorsDescription: 'Customize the color of each face, used by cube nets and 3D cubes.',
+    cubeColorSchemes: {
+      popular: 'Popular (default)',
+      candy: 'Candy',
+      highContrast: 'High contrast',
+    },
+    cubeColorFaces: {
+      U: 'Up',
+      D: 'Down',
+      L: 'Left',
+      R: 'Right',
+      F: 'Front',
+      B: 'Back',
+    },
   },
   user: {
     profile: 'My Profile',

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Group } from 'two.js/src/group'
 import type { Rectangle } from 'two.js/src/shapes/rectangle'
+import type { CubeFace } from '~/utils/cube'
 import { Algorithm, Cube } from 'insertionfinder'
 import Two from 'two.js'
 
@@ -31,14 +32,7 @@ const facelet = computed(() => {
     return ''
   }
 })
-const bgs = {
-  U: 'white',
-  D: 'yellow',
-  L: 'orange',
-  R: 'red',
-  F: 'green',
-  B: 'blue',
-}
+const colors = useCubeColors()
 let two: Two
 let group: Group
 let scale = 1
@@ -73,7 +67,7 @@ function init() {
     }
 
     const rect = two.makeRectangle(x * rectSize + rectSize / 2, y * rectSize + rectSize / 2, rectSize, rectSize)
-    rect.fill = bgs[facelet.value[i] as keyof typeof bgs]
+    rect.fill = colors.value[facelet.value[i] as CubeFace]
     rect.stroke = 'black'
     group.add(rect)
   }
@@ -81,12 +75,12 @@ function init() {
   two.update()
   window.addEventListener('resize', setSize)
 }
-watch(facelet, () => {
+watch([facelet, colors], () => {
   if (!group || group.children.length < facelet.value.length)
     return
   for (let i = 0; i < facelet.value.length; i++) {
     const rect = group.children[i] as Rectangle
-    rect.fill = bgs[facelet.value[i] as keyof typeof bgs]
+    rect.fill = colors.value[facelet.value[i] as CubeFace]
   }
   two.update()
 })

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { FACE_COLORS } from '~/utils/cube'
+import type { CubeFace } from '~/utils/cube'
 
 defineProps<{ facelets: string }>()
+
+const colors = useCubeColors()
 
 // insertionfinder orders the facelets U, D, R, L, F, B.
 const offsets = [[3, 0], [3, 6], [6, 3], [0, 3], [3, 3], [9, 3]]
@@ -20,7 +22,7 @@ const stickers = offsets.flatMap(([x, y]) => Array.from({ length: 9 }, (_, i) =>
       :y="y"
       width="10"
       height="10"
-      :fill="FACE_COLORS[facelets[i]]"
+      :fill="colors[facelets[i] as CubeFace]"
       stroke="#111"
       stroke-width="0.65"
     />

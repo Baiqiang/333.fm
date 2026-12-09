@@ -11,7 +11,15 @@ import { Submissions } from '@/entities/submissions.entity'
 import { UserActivities } from '@/entities/user-activities.entity'
 import { UserInsertionFinders } from '@/entities/user-insertion-finders.entity'
 import { UserRoles } from '@/entities/user-roles.entity'
-import { UserPreferences, Users } from '@/entities/users.entity'
+import { CUBE_FACES, CubeColors, UserPreferences, Users } from '@/entities/users.entity'
+
+function pickCubeColors(colors: CubeColors): CubeColors {
+  const result: CubeColors = {}
+  for (const face of CUBE_FACES) {
+    if (colors[face]) result[face] = colors[face].toLowerCase()
+  }
+  return result
+}
 
 @Injectable()
 export class UserService {
@@ -386,6 +394,7 @@ export class UserService {
     user.preferences = {
       ...user.preferences,
       ...(preferences.scrambleCubeMode !== undefined && { scrambleCubeMode: preferences.scrambleCubeMode }),
+      ...(preferences.cubeColors !== undefined && { cubeColors: pickCubeColors(preferences.cubeColors) }),
     }
     await this.usersRepository.update(user.id, { preferences: user.preferences })
     return user.preferences
