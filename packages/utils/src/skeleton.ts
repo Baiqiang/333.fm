@@ -572,11 +572,65 @@ function markBareReplacements(text: string): string {
 }
 
 /**
- * Apply `[]->moves` definitions: the moves replace the latest one-line `[...]` (or `{...}`) group before the
- * definition. A parenthesized replacement of moves already inside parentheses loses its own parentheses. With
- * `branch`, the lines between the replaced group and the definition are dropped: later lines continue from the new moves.
+ * Normal moves of a `[...]` group spanning lines, e.g. `[U (U B D) //EO\nB2 R]`, and what stays in place
+ * (inverse groups, comments, line breaks). Null when a parenthesized group is cut by the brackets.
  */
-function applyReplacements(text: string, branch = false): { text: string, replacements: SkeletonReplacement[] } {
+function splitNormalMoves(content: string): { moves: string, rest: string } | null {
+  const moves: string[] = []
+  let rest = ''
+  for (const line of content.split('\n')) {
+    const comment = line.indexOf('//')
+    const movePart = comment < 0 ? line : line.slice(0, comment)
+    if (!/^[^()]*(?:\([^()]*\)[^()]*)*$/.test(movePart))
+      return null
+    moves.push(movePart.replace(/\([^()]*\)/g, ' '))
+    rest += `${(movePart.match(/\([^()]*\)/g) ?? []).join(' ')} ${comment < 0 ? '' : line.slice(comment)}\n`
+  }
+  return { moves: moves.join(' ').replace(/\s+/g, ' ').trim(), rest: rest.slice(0, -1) }
+}
+
+const PLAIN_MOVE = /^(?:[URFDLB]w?|[urfdlbMESxyz])[2']?$/
+
+/**
+ * The definition line of `[...]` → `to`, written as the moves it adds at that point: `from⁻¹ to` (in parentheses
+ * on the inverse side), e.g. `[D2 L] ... [] -> -` as `L' D2`. Only when the definition starts its line and the
+ * group still ends its side there, so that the appended moves cancel into it; null otherwise.
+ */
+function lateReplacement(before: string, open: number, close: number, inverse: boolean, from: string, to: string): string | null {
+  const defLine = before.lastIndexOf('\n') + 1
+  const tokens = from.split(' ').filter(Boolean)
+  if (defLine <= close || before.slice(defLine).trim() || /[()[\]{}]/.test(to) || !tokens.every(t => PLAIN_MOVE.test(t)))
+    return null
+  const between = before.slice(close + 1, defLine).split('\n').map(l => l.split('//')[0]).join('\n')
+  let depth = inverse ? 1 : 0
+  let side = ''
+  for (const c of between) {
+    if (c === '(')
+      depth++
+    else if (c === ')')
+      depth--
+    else if ((depth > 0) === inverse)
+      side += c
+    if (depth < 0 || depth > 1)
+      return null
+  }
+  if (/[URFDLBMESurfdlbxyz]/.test(side))
+    return null
+  const moves = [...invertMoves(tokens), ...to.split(' ').filter(Boolean)].join(' ')
+  return inverse ? `(${moves})` : moves
+}
+
+/**
+ * Apply `[]->moves` definitions: the moves replace the latest `[...]` (or `{...}`) group before the
+ * definition. A group spanning lines starts and ends on the normal side; only its normal moves are replaced, at
+ * the opening bracket. A parenthesized replacement of moves already inside parentheses loses its own parentheses. With
+ * `branch`, the lines between the replaced group and the definition are dropped: later lines continue from the new moves.
+ * With `late`, the lines before the definition stay as written and the definition line becomes the change, when possible.
+ */
+function applyReplacements(
+  text: string,
+  mode: 'in-place' | 'branch' | 'late' = 'in-place',
+): { text: string, replacements: SkeletonReplacement[] } {
   const replacements: SkeletonReplacement[] = []
   for (let m = REPLACEMENT.exec(text); m; m = REPLACEMENT.exec(text)) {
     const [openChar, closeChar] = m[1] === '{' ? ['{', '}'] : ['[', ']']
@@ -591,28 +645,52 @@ function applyReplacements(text: string, branch = false): { text: string, replac
       end = stops.length ? Math.min(...stops) : text.length
     }
     let to = text.slice(after, end).replace(COUNTS, ' ').replace(/\s+/g, ' ').trim()
+    // `[] -> -`: the group is deleted.
+    const deleted = /^[-–—∅]$/.test(to)
+    if (deleted)
+      to = ''
     const before = text.slice(0, m.index)
     let open = before.lastIndexOf(openChar)
     let close = -1
+    let split: { moves: string, rest: string } | null = null
     while (open >= 0) {
       close = before.indexOf(closeChar, open)
-      if (close > open && /[URFDLBMES]/.test(before.slice(open + 1, close)) && !before.slice(open, close).includes('\n'))
+      const content = before.slice(open + 1, close)
+      split = close > open && content.includes('\n') ? splitNormalMoves(content) : null
+      if (close > open && /[URFDLBMES]/.test(split ? split.moves : content) && (split || !content.includes('\n')))
         break
       open = open > 0 ? before.lastIndexOf(openChar, open - 1) : -1
     }
-    if (open < 0 || !to) {
+    if (open < 0 || (!to && !deleted)) {
       text = before + text.slice(end)
       continue
     }
     const lineStart = before.lastIndexOf('\n', open) + 1
     const prefix = before.slice(lineStart, open)
     const inverse = (prefix.match(/\(/g)?.length ?? 0) > (prefix.match(/\)/g)?.length ?? 0)
-    replacements.push({ from: before.slice(open + 1, close).replace(/\s+/g, ' ').trim(), to })
+    if (split && inverse) {
+      text = before + text.slice(end)
+      continue
+    }
+    const from = split ? split.moves : before.slice(open + 1, close).replace(/\s+/g, ' ').trim()
+    const appended = mode === 'late' ? lateReplacement(before, open, close, inverse, from, to) : null
+    if (appended !== null) {
+      replacements.push({ from, to })
+      const defLine = before.lastIndexOf('\n') + 1
+      text = `${before.slice(0, open)} ${before.slice(open + 1, close)} ${before.slice(close + 1, defLine)}${appended} ${text.slice(end)}`
+      continue
+    }
+    if (split) {
+      replacements.push({ from: split.moves, to })
+      text = `${before.slice(0, open)} ${to} ${split.rest}${before.slice(close + 1)}${text.slice(end)}`
+      continue
+    }
+    replacements.push({ from, to })
     if (inverse && /^\([^()]*\)$/.test(to))
       to = to.slice(1, -1).trim()
     const lineEnd = before.indexOf('\n', close)
     const defLine = before.lastIndexOf('\n') + 1
-    const kept = branch && lineEnd >= 0 && defLine > close
+    const kept = mode === 'branch' && lineEnd >= 0 && defLine > close
       ? `${before.slice(close + 1, lineEnd)}\n${before.slice(defLine)}`
       : before.slice(close + 1)
     text = `${before.slice(0, open)} ${to} ${kept}${text.slice(end)}`
@@ -823,7 +901,7 @@ function candidateGroups(comment: string, defined = false): CandidateGroup[] {
     return []
   const readings = [{ text, replacements: [] as SkeletonReplacement[] }]
   if (REPLACEMENT.test(text))
-    readings.push(applyReplacements(text), applyReplacements(text, true))
+    readings.push(applyReplacements(text, 'late'), applyReplacements(text), applyReplacements(text, 'branch'))
   const seen = new Set<string>()
   const out: CandidateGroup[] = []
   for (const acrossBlankLines of [false, true]) {
@@ -926,14 +1004,14 @@ function isSolution(block: SkeletonBlock, solution: readonly string[]): boolean 
   if (block.lines.filter((l, i) => l.stage > (i ? block.lines[i - 1].stage : 0)).length < 3)
     return false
   const tail = block.lines.flatMap(l => l.inverse).map(m => twistToString(invertTwist(stringToTwist(m)))).reverse()
-  const moves = sortParallel([...block.lines.flatMap(l => l.normal), ...tail])
+  const moves = sortParallel(cancelMoves([...block.lines.flatMap(l => l.normal), ...tail]))
   const sorted = sortParallel(solution)
   return moves.length === sorted.length && moves.every((m, i) => m === sorted[i])
 }
 
 function matchScore(block: SkeletonBlock, solution: readonly string[]): number {
-  const normal = block.lines.flatMap(l => l.normal)
-  const tail = block.lines.flatMap(l => l.inverse).map(m => twistToString(invertTwist(stringToTwist(m))))
+  const normal = cancelMoves(block.lines.flatMap(l => l.normal))
+  const tail = cancelMoves(block.lines.flatMap(l => l.inverse)).map(m => twistToString(invertTwist(stringToTwist(m))))
   let p = 0
   while (p < normal.length && p < solution.length && normal[p] === solution[p]) p++
   let s = 0
@@ -1174,6 +1252,10 @@ const FACE_AXIS: Record<string, number> = { U: 0, D: 0, R: 1, L: 1, F: 2, B: 2 }
 
 /** Move count after cancelling same-face moves, also across opposite faces (`R L R'` → `L`). */
 export function cancelledLength(moves: string[]): number {
+  return cancelMoves(moves).length
+}
+
+function cancelMoves(moves: string[]): string[] {
   const stack: { face: string, turns: number }[] = []
   for (const move of moves) {
     const m = /^([URFDLB])(2|')?$/.exec(move)
@@ -1195,11 +1277,11 @@ export function cancelledLength(moves: string[]): number {
       stack.push({ face, turns })
     }
   }
-  return stack.length
+  return stack.map(s => (s.turns ? s.face + ['', '', '2', "'"][s.turns] : s.face))
 }
 
 function invertMoves(moves: string[]): string[] {
-  return moves.map(m => (m.endsWith('2') ? m : m.endsWith("'") ? m[0] : `${m}'`)).reverse()
+  return moves.map(m => (m.endsWith('2') ? m : m.endsWith("'") ? m.slice(0, -1) : `${m}'`)).reverse()
 }
 
 /**

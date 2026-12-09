@@ -139,7 +139,7 @@ function finishLength(skeleton: { normal: string[]; inverse: string[] }, finish:
  * the move count change, `merges` the per-axis powers the finish has to absorb (in finish order), and
  * `finish` maps a solution of the variant back onto the written skeleton.
  */
-function candidates(skeleton: string, depth: number): Candidate[] | null {
+function candidates(skeleton: string, depth: number, dropOnly = false): Candidate[] | null {
   const parsed = parseSkeleton(skeleton)
   if (!parsed) return null
   const { normal, inverse } = parsed
@@ -155,7 +155,7 @@ function candidates(skeleton: string, depth: number): Candidate[] | null {
       const dropped = blocks.slice(0, level)
       for (let a = 0; a < 4; a++) {
         for (let b = 0; b < 4; b++) {
-          if (a === block.powers[0] && b === block.powers[1]) continue
+          if ((a === block.powers[0] && b === block.powers[1]) || (dropOnly && (a || b))) continue
           const replaced = [...kept, ...blockMoves(block.axis, [a, b])]
           const offset = blockMoves(block.axis, [a, b]).length - size
           // Normal: F = (dropped blocks)⁻¹ · original⁻¹ · new · G; inverse: F = G · new⁻¹ · original · dropped blocks.
@@ -198,11 +198,12 @@ export function solveCancellingFinish(
   solveSkeleton: (skeleton: string, maxDepth: number) => string[] | null,
   accept: (axis: string, merge: number[]) => boolean = () => true,
   depth = 1,
+  dropOnly = false,
 ): FinishSolution | null {
   const parsed = parseSkeleton(skeleton)
   let best: FinishSolution | null = null
   let limit = below
-  for (const c of candidates(skeleton, depth) ?? []) {
+  for (const c of candidates(skeleton, depth, dropOnly) ?? []) {
     if (!accepted(c, accept)) continue
     const solution = solveSkeleton(c.skeleton, limit - c.offset - 1)
     if (!solution) continue
@@ -248,6 +249,7 @@ export function solveFreeFinish(
   skeleton: string,
   below: number,
   probeMax = 3000,
+  dropOnly = false,
 ): FinishSolution | null {
   return solveCancellingFinish(
     skeleton,
@@ -258,5 +260,6 @@ export function solveFreeFinish(
     },
     () => true,
     2,
+    dropOnly,
   )
 }
