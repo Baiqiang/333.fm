@@ -14,15 +14,17 @@ const href = computed(() => scramblePrinterHref(props.scramble, props))
 </script>
 
 <template>
-  <NuxtLink
-    v-if="href"
-    :to="href"
-    target="_blank"
-    rel="noopener noreferrer"
-    :aria-label="$t('tools.printer.openScramble')"
-    :title="$t('tools.printer.openScramble')"
-    class="inline-flex size-7 shrink-0 items-center justify-center text-gray-500 hover:text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:text-gray-400 dark:hover:text-indigo-300"
-  >
-    <Icon name="mdi:printer-outline" class="size-4" aria-hidden="true" />
-  </NuxtLink>
+  <div v-if="href" class="flex shrink-0 justify-end max-sm:basis-full max-sm:pb-1 sm:ml-auto sm:h-lh sm:items-center sm:pl-6">
+    <NuxtLink
+      :to="href"
+      target="_blank"
+      rel="noopener noreferrer"
+      :aria-label="$t('tools.printer.openScramble')"
+      :title="$t('tools.printer.openScramble')"
+      class="inline-flex items-center gap-1 border border-gray-300 px-1.5 py-0.5 text-xs font-normal text-gray-500 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:text-gray-400 dark:hover:text-indigo-300"
+    >
+      <Icon name="mdi:printer-outline" class="size-3.5" aria-hidden="true" />
+      {{ $t('tools.printer.output.print') }}
+    </NuxtLink>
+  </div>
 </template>

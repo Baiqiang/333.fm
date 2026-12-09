@@ -245,7 +245,8 @@ function reset() {
       <FormInput
         v-model="form.solution"
         type="textarea"
-        :rows="6"
+        :rows="2"
+        :mobile-rows="3"
         :label="$t('weekly.solution.label') + (solutionSubmitted ? $t('weekly.submitted') : '')"
         :state="solutionState"
         :attrs="{ required: true, disabled: solutionDisabled }"
@@ -284,7 +285,8 @@ function reset() {
       <FormInput
         v-model="form.comment"
         type="textarea"
-        :rows="10"
+        :rows="7"
+        autosize
         :label="$t('weekly.comment.label')"
         :state="null"
         class="mt-4"

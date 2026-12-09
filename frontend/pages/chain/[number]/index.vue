@@ -63,8 +63,8 @@ bus.on(fetchData)
     <div class="font-bold text-lg">
       {{ $t('if.scramble.label') }}
     </div>
-    <div class="flex items-start gap-1">
-      <NuxtLink :to="`/chain/${scramble.number}`" class="min-w-0">
+    <div class="flex items-start gap-1 max-sm:flex-wrap">
+      <NuxtLink :to="`/chain/${scramble.number}`" class="min-w-0 max-sm:flex-1">
         <Sequence :sequence="scramble.scramble" :source="scramble.scramble" />
       </NuxtLink>
       <ScramblePrintLink :scramble="scramble.scramble" :title="`${$t('chain.title')} · #${scramble.number}`" />

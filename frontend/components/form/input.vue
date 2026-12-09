@@ -5,6 +5,8 @@ const props = withDefaults(defineProps<{
   description?: string
   attrs?: Record<string, unknown>
   rows?: number
+  mobileRows?: number
+  autosize?: boolean
   options?: { label: string, value: string | number, description?: string, disabled?: boolean }[]
   errorMessage?: string
   state?: boolean | null
@@ -13,6 +15,23 @@ const props = withDefaults(defineProps<{
   rows: 4,
 })
 const value = defineModel<string | number>()
+const narrowScreen = useMediaQuery('(max-width: 639px)')
+const textareaRows = computed(() => narrowScreen.value && props.mobileRows ? props.mobileRows : props.rows)
+const textarea = useTemplateRef('textarea')
+
+function resizeTextarea() {
+  const el = textarea.value
+  if (!props.autosize || !el)
+    return
+  el.style.height = 'auto'
+  const border = el.offsetHeight - el.clientHeight
+  if (el.scrollHeight > el.clientHeight)
+    el.style.height = `${el.scrollHeight + border}px`
+}
+
+watch([value, textareaRows], () => nextTick(resizeTextarea))
+onMounted(resizeTextarea)
+useEventListener('resize', resizeTextarea)
 const inputClass = computed<string>(() => {
   const className = ['focus:ring-2']
   if (props.type !== 'file')
@@ -57,7 +76,15 @@ const inputClass = computed<string>(() => {
         {{ options?.find(o => o.value === value)?.description }}
       </div>
     </div>
-    <textarea v-else-if="type === 'textarea'" v-model="value" v-bind="attrs" :class="inputClass" :rows="rows" class="font-mono" />
+    <textarea
+      v-else-if="type === 'textarea'"
+      ref="textarea"
+      v-model="value"
+      v-bind="attrs"
+      :class="[inputClass, { 'resize-none overflow-hidden': autosize }]"
+      :rows="textareaRows"
+      class="font-mono"
+    />
     <input v-else-if="type" v-model="value" v-bind="attrs" :class="inputClass" :type="type" class="font-mono">
     <div v-if="state === false && errorMessage" class="text-red-600 text-sm px-2 py-1" v-html="errorMessage" />
     <slot />

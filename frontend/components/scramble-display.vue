@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Competition, Scramble } from '~/utils/competition'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   scramble: string
   sticky?: boolean
   printSource?: string
@@ -21,13 +21,15 @@ withDefaults(defineProps<{
   optionalCube: false,
   finished: false,
 })
+const printable = computed(() => !!props.printSource || !!(props.competition && props.attempt))
 </script>
 
 <template>
   <StickyScramble :scramble="scramble" :sticky="sticky">
     <template #actions>
       <ScramblePrintLink
-        v-if="printSource || (competition && attempt)"
+        v-if="printable"
+        class="max-sm:hidden"
         :scramble="scramble"
         :source="printSource"
         :competition="competition"
@@ -35,6 +37,14 @@ withDefaults(defineProps<{
       />
     </template>
   </StickyScramble>
+  <ScramblePrintLink
+    v-if="printable"
+    class="sm:hidden -mt-1 mb-2"
+    :scramble="scramble"
+    :source="printSource"
+    :competition="competition"
+    :attempt="attempt"
+  />
   <ScrambleCube v-if="optionalCube" :moves="scramble" :cubie-cube="cubieCube" :finished="finished" />
   <CubeExpanded v-else :moves="scramble" :cubie-cube="cubieCube" />
 </template>
