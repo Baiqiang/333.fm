@@ -21,7 +21,7 @@ const href = computed(() => scramblePrinterHref(props.scramble, props))
       rel="noopener noreferrer"
       :aria-label="$t('tools.printer.openScramble')"
       :title="$t('tools.printer.openScramble')"
-      class="inline-flex items-center gap-1 border border-gray-300 px-1.5 py-0.5 text-xs font-normal text-gray-500 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:text-gray-400 dark:hover:text-indigo-300"
+      class="inline-flex items-center gap-1 border border-indigo-400 px-1.5 py-0.5 text-xs font-normal text-indigo-500 hover:border-indigo-500 hover:text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:border-indigo-400 dark:text-indigo-300 dark:hover:text-indigo-200 dark:hover:bg-indigo-950"
     >
       <Icon name="mdi:printer-outline" class="size-3.5" aria-hidden="true" />
       {{ $t('tools.printer.output.print') }}

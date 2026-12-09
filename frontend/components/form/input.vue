@@ -5,7 +5,8 @@ const props = withDefaults(defineProps<{
   description?: string
   attrs?: Record<string, unknown>
   rows?: number
-  mobileRows?: number
+  /** Rows below the `lg` breakpoint (phones and tablets). */
+  narrowRows?: number
   autosize?: boolean
   options?: { label: string, value: string | number, description?: string, disabled?: boolean }[]
   errorMessage?: string
@@ -15,8 +16,8 @@ const props = withDefaults(defineProps<{
   rows: 4,
 })
 const value = defineModel<string | number>()
-const narrowScreen = useMediaQuery('(max-width: 639px)')
-const textareaRows = computed(() => narrowScreen.value && props.mobileRows ? props.mobileRows : props.rows)
+const narrowScreen = useMediaQuery('(max-width: 1023px)')
+const textareaRows = computed(() => narrowScreen.value && props.narrowRows ? props.narrowRows : props.rows)
 const textarea = useTemplateRef('textarea')
 
 function resizeTextarea() {

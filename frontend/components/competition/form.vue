@@ -245,8 +245,8 @@ function reset() {
       <FormInput
         v-model="form.solution"
         type="textarea"
-        :rows="2"
-        :mobile-rows="3"
+        :rows="1"
+        :narrow-rows="2"
         :label="$t('weekly.solution.label') + (solutionSubmitted ? $t('weekly.submitted') : '')"
         :state="solutionState"
         :attrs="{ required: true, disabled: solutionDisabled }"
