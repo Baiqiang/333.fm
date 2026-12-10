@@ -86,6 +86,8 @@ export interface AnalysisFacetList {
 
 export interface AnalysisFacets {
   total: number
+  /** Mean moves of the final solution and cumulative moves at EO / DR / HTR. */
+  average: Record<'moves' | 'eo' | 'dr' | 'htr', number | null>
   outcome: AnalysisFacetList
   rzp: AnalysisFacetList
   arm: AnalysisFacetList

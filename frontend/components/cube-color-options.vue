@@ -14,6 +14,23 @@ function save(next: CubeColors) {
 function setColor(face: CubeFace, event: Event) {
   save({ ...colors.value, [face]: (event.target as HTMLInputElement).value.toLowerCase() })
 }
+
+function parseHex(value: string) {
+  const hex = value.trim().replace(/^#/, '').toLowerCase()
+  if (/^[\da-f]{6}$/.test(hex))
+    return `#${hex}`
+  if (/^[\da-f]{3}$/.test(hex))
+    return `#${[...hex].map(c => c + c).join('')}`
+  return null
+}
+
+function setHex(face: CubeFace, event: Event) {
+  const input = event.target as HTMLInputElement
+  const color = parseHex(input.value)
+  if (color && color !== colors.value[face])
+    save({ ...colors.value, [face]: color })
+  input.value = color ?? colors.value[face]
+}
 </script>
 
 <template>
@@ -39,20 +56,31 @@ function setColor(face: CubeFace, event: Event) {
     </div>
     <div class="flex flex-col sm:flex-row gap-4">
       <div class="grid grid-cols-2 gap-x-6 gap-y-2 content-start">
-        <label
+        <div
           v-for="face in CUBE_FACES"
           :key="face"
-          class="flex items-center gap-2 cursor-pointer"
+          class="flex items-center gap-2"
         >
           <input
             type="color"
             :value="colors[face]"
+            :aria-label="$t(`settings.cubeColorFaces.${face}`)"
             class="w-8 h-8 p-0 border border-gray-300 cursor-pointer bg-transparent"
             @change="setColor(face, $event)"
           >
+          <input
+            type="text"
+            :value="colors[face]"
+            maxlength="7"
+            spellcheck="false"
+            :aria-label="$t(`settings.cubeColorFaces.${face}`)"
+            class="w-20 px-1 py-1 text-sm font-mono shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+            @change="setHex(face, $event)"
+            @keydown.enter="($event.target as HTMLInputElement).blur()"
+          >
           <span class="font-mono font-medium">{{ face }}</span>
           <span class="text-sm text-gray-500">{{ $t(`settings.cubeColorFaces.${face}`) }}</span>
-        </label>
+        </div>
       </div>
       <CubeExpanded moves="" class="w-full sm:w-60" />
     </div>

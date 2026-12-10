@@ -48,6 +48,11 @@ export class SearchSubmissionsDto extends PaginationDto {
   @IsBoolean()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   analyzed?: boolean
+
+  @IsOptional()
+  @IsInt()
+  @Transform(({ value }) => parseInt(value))
+  userId?: number
 }
 
 export class SearchSubmissionFacetsDto extends SearchSubmissionsDto {

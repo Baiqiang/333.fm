@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
+import dayjs from 'dayjs'
 import { IPaginationOptions, paginate } from 'nestjs-typeorm-paginate'
 import { FindOptionsWhere, In, Repository, TreeRepository } from 'typeorm'
 
+import { Comments } from '@/entities/comments.entity'
 import {
   CompetitionFormat,
   CompetitionMode,
   Competitions,
   CompetitionStatus,
+  CompetitionSubType,
   CompetitionType,
 } from '@/entities/competitions.entity'
 import { LeagueDuels } from '@/entities/league-duels.entity'
@@ -15,11 +18,22 @@ import { LeagueEloHistories } from '@/entities/league-elo-histories.entity'
 import { LeagueElos } from '@/entities/league-elos.entity'
 import { LeagueResults } from '@/entities/league-results.entity'
 import { LeagueStandings } from '@/entities/league-standings.entity'
-import { Results } from '@/entities/results.entity'
+import { DNF, Results } from '@/entities/results.entity'
 import { Scrambles } from '@/entities/scrambles.entity'
 import { Submissions } from '@/entities/submissions.entity'
+import { UserActivities } from '@/entities/user-activities.entity'
 import { Users } from '@/entities/users.entity'
 import { UserService } from '@/user/user.service'
+import { COMPETITION_TIMEZONE } from '@/utils'
+
+const SCORED_TYPES = [
+  CompetitionType.WEEKLY,
+  CompetitionType.DAILY,
+  CompetitionType.LEAGUE,
+  CompetitionType.PERSONAL_PRACTICE,
+  CompetitionType.WCA_RECONSTRUCTION,
+]
+const SCORED_SUB_TYPES = [CompetitionSubType.REGULAR, CompetitionSubType.HIDDEN_SCRAMBLE]
 
 @Injectable()
 export class ProfileService {
@@ -391,6 +405,237 @@ export class ProfileService {
       data.meta.filters = competitions
     }
     return data
+  }
+
+  /** Activity and result stats of a calendar year in the competition timezone. */
+  async getUserAnnualSummary(user: Users, year: number) {
+    const start = dayjs.tz(`${year}-01-01`, COMPETITION_TIMEZONE)
+    const range = { start: start.toDate(), end: start.add(1, 'year').toDate() }
+    const span = await this.submissionsRepository
+      .createQueryBuilder('s')
+      .select('MIN(s.created_at)', 'first')
+      .addSelect('MAX(s.created_at)', 'last')
+      .where('s.user_id = :userId', { userId: user.id })
+      .getRawOne<{ first: Date | null; last: Date | null }>()
+    const years: number[] = []
+    if (span?.first && span.last) {
+      const first = dayjs(span.first).tz(COMPETITION_TIMEZONE).year()
+      for (let y = dayjs(span.last).tz(COMPETITION_TIMEZONE).year(); y >= first; y--) years.push(y)
+    }
+    const rows = await this.submissionsRepository
+      .createQueryBuilder('s')
+      .innerJoin('s.competition', 'c')
+      .select([
+        's.id AS id',
+        's.moves AS moves',
+        's.mode AS mode',
+        's.created_at AS createdAt',
+        's.competition_id AS competitionId',
+        'c.type AS type',
+        'c.sub_type AS subType',
+        'c.status AS status',
+      ])
+      .where('s.user_id = :userId', { userId: user.id })
+      .andWhere('s.created_at >= :start AND s.created_at < :end', range)
+      .orderBy('s.created_at', 'ASC')
+      .getRawMany<{
+        id: number
+        moves: number
+        mode: CompetitionMode
+        createdAt: Date
+        competitionId: number
+        type: CompetitionType
+        subType: CompetitionSubType
+        status: CompetitionStatus
+      }>()
+
+    const visible = (r: (typeof rows)[number]) =>
+      r.status === CompetitionStatus.ENDED || r.type === CompetitionType.PERSONAL_PRACTICE
+    // Full solutions counted in moves, as in the personal records.
+    const scored = rows.filter(
+      r =>
+        visible(r) &&
+        r.moves > 0 &&
+        r.mode === CompetitionMode.REGULAR &&
+        SCORED_TYPES.includes(r.type) &&
+        SCORED_SUB_TYPES.includes(r.subType),
+    )
+    const valid = scored.filter(r => r.moves < DNF)
+
+    const days: Record<string, number> = {}
+    const weeks: Record<string, number> = {}
+    const months = Array<number>(12).fill(0)
+    const weekdays = Array<number>(7).fill(0)
+    const hours = Array<number>(24).fill(0)
+    const byType: Record<number, number> = {}
+    for (const r of rows) {
+      const d = dayjs(r.createdAt).tz(COMPETITION_TIMEZONE)
+      const weekday = (d.day() + 6) % 7
+      const day = d.format('YYYY-MM-DD')
+      const week = d.subtract(weekday, 'day').format('YYYY-MM-DD')
+      days[day] = (days[day] ?? 0) + 1
+      weeks[week] = (weeks[week] ?? 0) + 1
+      months[d.month()]++
+      weekdays[weekday]++
+      hours[d.hour()]++
+      byType[r.type] = (byType[r.type] ?? 0) + 1
+    }
+    const busiest = (counts: Record<string, number>) => {
+      const [key, count] = Object.entries(counts).reduce((a, b) => (b[1] > a[1] ? b : a), ['', 0])
+      return key ? { key, count } : null
+    }
+    let longestStreak: { days: number; start: string; end: string } | null = null
+    let streakStart = ''
+    let previous: dayjs.Dayjs | null = null
+    for (const day of Object.keys(days).sort()) {
+      const d = dayjs.utc(day)
+      if (!previous || d.diff(previous, 'day') !== 1) streakStart = day
+      const length = d.diff(dayjs.utc(streakStart), 'day') + 1
+      if (!longestStreak || length > longestStreak.days) longestStreak = { days: length, start: streakStart, end: day }
+      previous = d
+    }
+
+    const distribution: Record<number, number> = {}
+    for (const r of valid) distribution[r.moves] = (distribution[r.moves] ?? 0) + 1
+    const mostCommon = busiest(distribution)
+    const best = valid.reduce<(typeof valid)[number] | null>((a, b) => (!a || b.moves < a.moves ? b : a), null)
+    const worst = valid.reduce<(typeof valid)[number] | null>((a, b) => (!a || b.moves > a.moves ? b : a), null)
+    const mean = (list: { moves: number }[]) =>
+      list.length ? list.reduce((sum, r) => sum + r.moves, 0) / list.length : null
+
+    const ids = rows.map(r => r.id)
+    const likeRows = ids.length
+      ? await this.submissionsRepository.manager
+          .createQueryBuilder(UserActivities, 'ua')
+          .select('ua.submission_id', 'id')
+          .addSelect('COUNT(*)', 'count')
+          .where('ua.submission_id IN (:...ids)', { ids })
+          .andWhere('ua.like = 1')
+          .andWhere('ua.user_id != :userId', { userId: user.id })
+          .groupBy('ua.submission_id')
+          .getRawMany<{ id: number; count: string }>()
+      : []
+    const likes = Object.fromEntries(likeRows.map(r => [r.id, Number(r.count)]))
+    const comments = ids.length
+      ? await this.submissionsRepository.manager
+          .createQueryBuilder(Comments, 'cm')
+          .where('cm.submission_id IN (:...ids)', { ids })
+          .andWhere('cm.user_id != :userId', { userId: user.id })
+          .getCount()
+      : 0
+    const mostLiked = rows
+      .filter(r => visible(r) && likes[r.id])
+      .reduce<(typeof rows)[number] | null>((a, b) => (!a || likes[b.id] > likes[a.id] ? b : a), null)
+
+    const loadHighlight = async (row: { id: number } | null) => {
+      if (!row) return null
+      const s = await this.submissionsRepository.findOne({
+        where: { id: row.id },
+        relations: { competition: { user: true }, scramble: true },
+      })
+      if (!s) return null
+      return {
+        id: s.id,
+        moves: s.moves,
+        likes: likes[s.id] ?? 0,
+        createdAt: s.createdAt,
+        competition: s.competition,
+        scramble: { number: s.scramble.number, roundNumber: s.scramble.roundNumber },
+      }
+    }
+
+    const scoredQuery = () =>
+      this.submissionsRepository
+        .createQueryBuilder('s')
+        .innerJoin('s.competition', 'c')
+        .where('s.user_id = :userId', { userId: user.id })
+        .andWhere('s.moves > 0 AND s.moves < :dnf', { dnf: DNF })
+        .andWhere('s.mode = :mode', { mode: CompetitionMode.REGULAR })
+        .andWhere('c.type IN (:...types)', { types: SCORED_TYPES })
+        .andWhere('c.sub_type IN (:...subTypes)', { subTypes: SCORED_SUB_TYPES })
+        .andWhere('(c.status = :ended OR c.type = :practice)', {
+          ended: CompetitionStatus.ENDED,
+          practice: CompetitionType.PERSONAL_PRACTICE,
+        })
+    const lastYear = { start: start.subtract(1, 'year').toDate(), end: range.start }
+    const [previousTotal, previousScored, allTime, attendance] = await Promise.all([
+      this.submissionsRepository
+        .createQueryBuilder('s')
+        .where('s.user_id = :userId', { userId: user.id })
+        .andWhere('s.created_at >= :start AND s.created_at < :end', lastYear)
+        .getCount(),
+      scoredQuery()
+        .andWhere('s.created_at >= :start AND s.created_at < :end', lastYear)
+        .select('AVG(s.moves)', 'mean')
+        .getRawOne<{ mean: string | null }>(),
+      scoredQuery().select('MIN(s.moves)', 'best').getRawOne<{ best: number | null }>(),
+      Promise.all(
+        [CompetitionType.WEEKLY, CompetitionType.DAILY].map(async type => {
+          const total = await this.competitionsRepository
+            .createQueryBuilder('c')
+            .where('c.type = :type', { type })
+            .andWhere('c.start_time >= :start AND c.start_time < :end', range)
+            .andWhere('c.status != :notStarted', { notStarted: CompetitionStatus.NOT_STARTED })
+            .getCount()
+          const joined = await this.submissionsRepository
+            .createQueryBuilder('s')
+            .innerJoin('s.competition', 'c')
+            .select('COUNT(DISTINCT c.id)', 'count')
+            .where('s.user_id = :userId', { userId: user.id })
+            .andWhere('c.type = :type', { type })
+            .andWhere('c.start_time >= :start AND c.start_time < :end', range)
+            .getRawOne<{ count: string }>()
+          return { type, joined: Number(joined?.count ?? 0), total }
+        }),
+      ),
+    ])
+
+    const busiestDay = busiest(days)
+    const busiestWeek = busiest(weeks)
+    const busiestMonth = months.some(Boolean) ? months.indexOf(Math.max(...months)) : null
+    const favoriteWeekday = weekdays.some(Boolean) ? weekdays.indexOf(Math.max(...weekdays)) : null
+    return {
+      year,
+      years,
+      total: rows.length,
+      competitions: new Set(rows.map(r => r.competitionId)).size,
+      byType: Object.entries(byType)
+        .map(([type, count]) => ({ type: Number(type), count }))
+        .sort((a, b) => b.count - a.count),
+      activeDays: Object.keys(days).length,
+      longestStreak,
+      busiestDay: busiestDay && { date: busiestDay.key, count: busiestDay.count },
+      busiestWeek: busiestWeek && { start: busiestWeek.key, count: busiestWeek.count },
+      busiestMonth: busiestMonth === null ? null : { month: busiestMonth + 1, count: months[busiestMonth] },
+      favoriteWeekday: favoriteWeekday === null ? null : { weekday: favoriteWeekday, count: weekdays[favoriteWeekday] },
+      nightOwl: hours.slice(0, 6).reduce((a, b) => a + b, 0),
+      firstSubmissionAt: rows[0]?.createdAt ?? null,
+      lastSubmissionAt: rows[rows.length - 1]?.createdAt ?? null,
+      days,
+      months,
+      weekdays,
+      hours,
+      attendance,
+      moves: {
+        count: scored.length,
+        dnf: scored.length - valid.length,
+        mean: mean(valid),
+        mostCommon: mostCommon && { moves: Number(mostCommon.key), count: mostCommon.count },
+        distribution: Object.entries(distribution)
+          .map(([moves, count]) => ({ moves: Number(moves), count }))
+          .sort((a, b) => a.moves - b.moves),
+        allTimeBest: allTime?.best ?? null,
+      },
+      best: await loadHighlight(best),
+      worst: await loadHighlight(worst),
+      mostLiked: await loadHighlight(mostLiked),
+      likes: Object.values(likes).reduce((a, b) => a + b, 0),
+      comments,
+      previous: {
+        total: previousTotal,
+        mean: previousScored?.mean === null || previousScored?.mean === undefined ? null : Number(previousScored.mean),
+      },
+    }
   }
 
   async getUserLeagueStats(user: Users) {

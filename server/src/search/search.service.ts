@@ -18,6 +18,7 @@ import { paginate } from 'nestjs-typeorm-paginate'
 import { Brackets, Repository, SelectQueryBuilder } from 'typeorm'
 
 import { Competitions, CompetitionStatus, CompetitionSubType, CompetitionType } from '@/entities/competitions.entity'
+import { DNF } from '@/entities/results.entity'
 import { Scrambles } from '@/entities/scrambles.entity'
 import { SubmissionAnalyses } from '@/entities/submission-analyses.entity'
 import { Submissions } from '@/entities/submissions.entity'
@@ -202,9 +203,13 @@ export class SearchService {
             sub.orWhere(
               new Brackets(one => {
                 if (filters.switchDrm)
-                  one.where(`a.${stage}_switch_drm LIKE :switchDrm`, { switchDrm: countPattern(filters.switchDrm, false) })
+                  one.where(`a.${stage}_switch_drm LIKE :switchDrm`, {
+                    switchDrm: countPattern(filters.switchDrm, false),
+                  })
                 if (filters.switchArm)
-                  one.andWhere(`a.${stage}_switch_arm LIKE :switchArm`, { switchArm: countPattern(filters.switchArm, true) })
+                  one.andWhere(`a.${stage}_switch_arm LIKE :switchArm`, {
+                    switchArm: countPattern(filters.switchArm, true),
+                  })
               }),
             )
           }
@@ -255,6 +260,9 @@ export class SearchService {
           if (/^\d+$/.test(filters.user!)) sub.orWhere('u.id = :userId', { userId: Number(filters.user) })
         }),
       )
+    }
+    if (dto.userId !== undefined) {
+      qb.andWhere('s.user_id = :userIdExact', { userIdExact: dto.userId })
     }
     if (dto.minMoves !== undefined) {
       qb.andWhere('s.moves >= :minMoves', { minMoves: dto.minMoves })
@@ -334,8 +342,20 @@ export class SearchService {
         .getCount()
       return count ? [{ value: 'yes', count }] : []
     }
-    const [total, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger] = await Promise.all([
+    const averages = async () => {
+      const row = await base(dto.q)
+        .select('AVG(CASE WHEN s.moves < :dnf THEN s.moves END) / 100', 'moves')
+        .addSelect('AVG(a.eo_moves)', 'eo')
+        .addSelect('AVG(a.dr_moves)', 'dr')
+        .addSelect('AVG(a.htr_moves)', 'htr')
+        .setParameter('dnf', DNF)
+        .getRawOne<Record<'moves' | 'eo' | 'dr' | 'htr', string | null>>()
+      const num = (v: string | null | undefined) => (v === null || v === undefined ? null : Number(v))
+      return { moves: num(row?.moves), eo: num(row?.eo), dr: num(row?.dr), htr: num(row?.htr) }
+    }
+    const [total, average, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger] = await Promise.all([
       base(dto.q).getCount(),
+      averages(),
       facet('outcome', 10),
       facet('rzp', 20),
       facet('arm', 20),
@@ -344,7 +364,7 @@ export class SearchService {
       facet('subset', 30),
       facet('trigger', 30),
     ])
-    return { total, outcome, rzp, arm, switch: switchStage, eoNiss: eoNissFacet, subset, trigger }
+    return { total, average, outcome, rzp, arm, switch: switchStage, eoNiss: eoNissFacet, subset, trigger }
   }
 
   async searchScrambles(dto: SearchScramblesDto) {

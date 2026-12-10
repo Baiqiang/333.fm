@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common'
+import { BadRequestException, Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common'
 import { ApiQuery } from '@nestjs/swagger'
 
 import { CurrentUser } from '@/auth/decorators/current-user.decorator'
@@ -7,6 +7,7 @@ import { PaginationDto } from '@/dtos/pagination.dto'
 import { CompetitionType } from '@/entities/competitions.entity'
 import { Users } from '@/entities/users.entity'
 import { UserService } from '@/user/user.service'
+import { compNow } from '@/utils'
 
 import { ProfileService } from './profile.service'
 
@@ -69,6 +70,20 @@ export class ProfileController {
       throw new NotFoundException()
     }
     return this.profileService.getUserLeagueStats(user)
+  }
+
+  @Get(':id/annual')
+  async annual(@Param('id') id: string, @Query('year') year?: string) {
+    const user = await this.userService.findOne(id)
+    if (!user) {
+      throw new NotFoundException()
+    }
+    const current = compNow().year()
+    const y = year ? parseInt(year) : current
+    if (!Number.isInteger(y) || y < 2000 || y > current) {
+      throw new BadRequestException('Invalid year')
+    }
+    return this.profileService.getUserAnnualSummary(user, y)
   }
 
   @Get(':id/practice')

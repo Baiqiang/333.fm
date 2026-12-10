@@ -75,6 +75,14 @@ const filters = computed(() => {
       count: countsMap[CompetitionType.WCA_RECONSTRUCTION]?.count,
     })
   }
+  if (total > 0) {
+    ret.push({
+      type: 'annual',
+      to: `${base}/annual`,
+      label: t('profile.annual.title'),
+      count: '',
+    })
+  }
   if (user.value.wcaId) {
     ret.push({
       type: 'wca',
