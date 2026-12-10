@@ -9,6 +9,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { timezone } = useDateTime()
 /** Facets showing all their values instead of the top ones. */
 const expanded = ref<SearchFacet[]>([])
 const params = computed(() => {
@@ -17,11 +18,18 @@ const params = computed(() => {
     p.startDate = props.startDate
   if (props.endDate)
     p.endDate = props.endDate
+  if (props.startDate || props.endDate)
+    p.tz = timezone.value
   if (expanded.value.length)
     p.expand = expanded.value.join(',')
   return p
 })
-const { data } = await useApi<AnalysisFacets>('/search/submissions/facets', { params, lazy: true })
+const { data } = await useApi<AnalysisFacets>('/search/submissions/facets', {
+  params,
+  lazy: true,
+  // Date ranges are in the browser timezone, unknown during SSR.
+  server: !props.startDate && !props.endDate,
+})
 
 const solver = computed(() => props.user.wcaId || props.user.name)
 const dateFilters = computed(() => {

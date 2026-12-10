@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer'
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator'
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsTimeZone, Max, Min } from 'class-validator'
 
 import { CompetitionType } from '@/entities/competitions.entity'
 
@@ -53,6 +53,11 @@ export class SearchSubmissionsDto extends PaginationDto {
   @IsInt()
   @Transform(({ value }) => parseInt(value))
   userId?: number
+
+  /** IANA timezone the start and end dates are in. */
+  @IsOptional()
+  @IsTimeZone()
+  tz?: string
 }
 
 export class SearchSubmissionFacetsDto extends SearchSubmissionsDto {

@@ -73,17 +73,24 @@ export class ProfileController {
   }
 
   @Get(':id/annual')
-  async annual(@Param('id') id: string, @Query('year') year?: string) {
+  async annual(@Param('id') id: string, @Query('year') year?: string, @Query('tz') tz?: string) {
     const user = await this.userService.findOne(id)
     if (!user) {
       throw new NotFoundException()
     }
-    const current = compNow().year()
-    const y = year ? parseInt(year) : current
+    if (tz) {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: tz })
+      } catch {
+        throw new BadRequestException('Invalid timezone')
+      }
+    }
+    const current = compNow().year() + 1
+    const y = year ? parseInt(year) : compNow().year()
     if (!Number.isInteger(y) || y < 2000 || y > current) {
       throw new BadRequestException('Invalid year')
     }
-    return this.profileService.getUserAnnualSummary(user, y)
+    return this.profileService.getUserAnnualSummary(user, y, tz || undefined)
   }
 
   @Get(':id/practice')

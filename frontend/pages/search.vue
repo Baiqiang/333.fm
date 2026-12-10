@@ -3,6 +3,7 @@ import type { NullableFacet, SearchFacet } from '@333fm/utils'
 import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, NONE_FILTER_VALUE, removeQueryFilters } from '@333fm/utils'
 
 const { t } = useI18n()
+const { timezone } = useDateTime()
 const route = useRoute()
 const router = useRouter()
 
@@ -220,6 +221,8 @@ function submissionParams(page = 1) {
     params.endDate = endDate.value
   if (analyzedOnly.value)
     params.analyzed = true
+  if (startDate.value || endDate.value)
+    params.tz = timezone.value
   return params
 }
 

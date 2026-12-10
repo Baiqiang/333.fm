@@ -13,6 +13,7 @@ import {
 } from '@333fm/utils'
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
+import dayjs from 'dayjs'
 import { Algorithm } from 'insertionfinder'
 import { paginate } from 'nestjs-typeorm-paginate'
 import { Brackets, Repository, SelectQueryBuilder } from 'typeorm'
@@ -270,11 +271,20 @@ export class SearchService {
     if (dto.maxMoves !== undefined) {
       qb.andWhere('s.moves <= :maxMoves', { maxMoves: dto.maxMoves })
     }
-    if (dto.startDate) {
-      qb.andWhere('s.created_at >= :startDate', { startDate: dto.startDate })
-    }
-    if (dto.endDate) {
-      qb.andWhere('s.created_at <= :endDate', { endDate: `${dto.endDate} 23:59:59` })
+    if (dto.tz) {
+      if (dto.startDate) {
+        qb.andWhere('s.created_at >= :startDate', { startDate: dayjs.tz(dto.startDate, dto.tz).toDate() })
+      }
+      if (dto.endDate) {
+        qb.andWhere('s.created_at < :endDate', { endDate: dayjs.tz(dto.endDate, dto.tz).add(1, 'day').toDate() })
+      }
+    } else {
+      if (dto.startDate) {
+        qb.andWhere('s.created_at >= :startDate', { startDate: dto.startDate })
+      }
+      if (dto.endDate) {
+        qb.andWhere('s.created_at <= :endDate', { endDate: `${dto.endDate} 23:59:59` })
+      }
     }
   }
 

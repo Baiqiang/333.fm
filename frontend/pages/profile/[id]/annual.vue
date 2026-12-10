@@ -48,7 +48,7 @@ const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 const dayjs = useDayjs()
-const { format } = useDateTime()
+const { format, timezone, timezoneLabel } = useDateTime()
 const user = inject(SYMBOL_USER)!
 const colorMode = useColorMode()
 const textColor = computed(() => colorMode.value === 'dark' ? '#d1d5db' : '#333')
@@ -56,7 +56,9 @@ const axisColor = computed(() => colorMode.value === 'dark' ? '#4b5563' : '#ccc'
 
 const year = computed(() => route.query.year ? Number(route.query.year) : undefined)
 const { data: summary, status } = await useApi<AnnualSummary>(`/profile/${route.params.id}/annual`, {
-  params: computed(() => (year.value ? { year: year.value } : {})),
+  params: computed(() => ({ tz: timezone.value, ...(year.value ? { year: year.value } : {}) })),
+  // The browser timezone is unknown during SSR.
+  server: false,
 })
 
 function selectYear(y: number) {
@@ -202,7 +204,7 @@ const monthOption = computed(() => barOption(
 const hourOption = computed(() => barOption(
   Array.from({ length: 24 }, (_, i) => String(i)),
   summary.value!.hours,
-  t('profile.annual.byHour'),
+  `${t('profile.annual.byHour')} (${timezoneLabel.value})`,
 ))
 const movesOption = computed(() => barOption(
   summary.value!.moves.distribution.map(d => formatResult(d.moves)),
@@ -295,5 +297,8 @@ useSeoMeta({ title: () => `${user.value.name} - ${t('profile.annual.title')} ${s
 
       <ProfileSolutionStats :key="summary.year" :user="user" :start-date="range!.startDate" :end-date="range!.endDate" />
     </template>
+  </div>
+  <div v-else class="text-center py-8 text-gray-500">
+    <Icon name="heroicons:arrow-path" size="24" class="animate-spin" />
   </div>
 </template>

@@ -407,9 +407,9 @@ export class ProfileService {
     return data
   }
 
-  /** Activity and result stats of a calendar year in the competition timezone. */
-  async getUserAnnualSummary(user: Users, year: number) {
-    const start = dayjs.tz(`${year}-01-01`, COMPETITION_TIMEZONE)
+  /** Activity and result stats of a calendar year; days, weeks and hours are counted in `tz`. */
+  async getUserAnnualSummary(user: Users, year: number, tz: string = COMPETITION_TIMEZONE) {
+    const start = dayjs.tz(`${year}-01-01`, tz)
     const range = { start: start.toDate(), end: start.add(1, 'year').toDate() }
     const span = await this.submissionsRepository
       .createQueryBuilder('s')
@@ -419,8 +419,8 @@ export class ProfileService {
       .getRawOne<{ first: Date | null; last: Date | null }>()
     const years: number[] = []
     if (span?.first && span.last) {
-      const first = dayjs(span.first).tz(COMPETITION_TIMEZONE).year()
-      for (let y = dayjs(span.last).tz(COMPETITION_TIMEZONE).year(); y >= first; y--) years.push(y)
+      const first = dayjs(span.first).tz(tz).year()
+      for (let y = dayjs(span.last).tz(tz).year(); y >= first; y--) years.push(y)
     }
     const rows = await this.submissionsRepository
       .createQueryBuilder('s')
@@ -469,7 +469,7 @@ export class ProfileService {
     const hours = Array<number>(24).fill(0)
     const byType: Record<number, number> = {}
     for (const r of rows) {
-      const d = dayjs(r.createdAt).tz(COMPETITION_TIMEZONE)
+      const d = dayjs(r.createdAt).tz(tz)
       const weekday = (d.day() + 6) % 7
       const day = d.format('YYYY-MM-DD')
       const week = d.subtract(weekday, 'day').format('YYYY-MM-DD')
