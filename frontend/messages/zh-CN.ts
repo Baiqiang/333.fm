@@ -1451,12 +1451,9 @@ export default {
       label: '练习模式（不参与排名）',
       badge: '练习',
     },
-    mode: {
-      label: '模式',
-      normal: '普通',
-    },
     rzp: {
       label: '选择 RZP',
+      all: '全部 RZP',
     },
     difficulty: {
       label: '难度（最大最优步数）',

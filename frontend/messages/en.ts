@@ -1451,12 +1451,9 @@ export default {
       label: 'Practice mode (no ranking)',
       badge: 'Practice',
     },
-    mode: {
-      label: 'Mode',
-      normal: 'Normal',
-    },
     rzp: {
       label: 'Select RZP',
+      all: 'All RZPs',
     },
     difficulty: {
       label: 'Difficulty (max optimal moves)',

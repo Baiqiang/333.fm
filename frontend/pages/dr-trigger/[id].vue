@@ -137,7 +137,7 @@ const filteredRounds = computed(() =>
         <UserAvatarName :user="game.user" />
         <span class="text-sm text-gray-400">
           <DateTime :value="game.createdAt" />
-          · {{ game.rzp ? `RZP: ${game.rzp}` : game.difficulty === 0 ? $t('drTrigger.difficulty.unlimited') : `≤${game.difficulty}` }}
+          · <template v-if="game.rzp">RZP: {{ game.rzp }} · </template>{{ game.difficulty === 0 ? $t('drTrigger.difficulty.unlimited') : `≤${game.difficulty}` }}
           <span v-if="game.practice" class="bg-yellow-100 text-yellow-700 px-1 font-semibold ml-1">{{ $t('drTrigger.practice.badge') }}</span>
         </span>
       </div>

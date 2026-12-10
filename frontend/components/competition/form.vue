@@ -247,6 +247,7 @@ function reset() {
         type="textarea"
         :rows="1"
         :narrow-rows="2"
+        autosize
         :label="$t('weekly.solution.label') + (solutionSubmitted ? $t('weekly.submitted') : '')"
         :state="solutionState"
         :attrs="{ required: true, disabled: solutionDisabled }"

@@ -62,7 +62,6 @@ const isDR = ref<boolean | null>(null)
 const solutionMoves = ref(0)
 const showKeyboard = ref(false)
 const difficulty = ref(5)
-const gameMode = ref<'normal' | 'rzp'>('normal')
 const selectedRzp = ref('')
 const rzpList = ref<string[]>([])
 const lastTriggerInfo = ref<any>(null)
@@ -72,7 +71,6 @@ const myGamesPage = ref(1)
 const myGamesLoading = ref(false)
 const gameMerged = ref(true)
 const gamePractice = ref(false)
-const leaderboardMode = ref<'normal' | 'rzp'>('normal')
 const leaderboardDifficulty = ref(5)
 const leaderboardRzp = ref('')
 const leaderboardMerged = ref(true)
@@ -85,8 +83,7 @@ const leaderboardQuery = computed(() => {
   const params = new URLSearchParams()
   if (leaderboardRzp.value)
     params.set('rzp', leaderboardRzp.value)
-  else
-    params.set('difficulty', String(leaderboardDifficulty.value))
+  params.set('difficulty', String(leaderboardDifficulty.value))
   if (leaderboardMerged.value)
     params.set('merged', 'true')
   else
@@ -96,10 +93,12 @@ const leaderboardQuery = computed(() => {
 const { data: leaderboard, refresh: refreshLeaderboard } = await useApi<Leaderboard>(() => `/dr-trigger/leaderboard${leaderboardQuery.value}`)
 
 const { data: fetchedRzps } = await useApi<string[]>('/dr-trigger/rzps')
-if (fetchedRzps.value) {
+if (fetchedRzps.value)
   rzpList.value = fetchedRzps.value
-  if (rzpList.value.length > 0)
-    selectedRzp.value = rzpList.value[0]
+
+function formatGameFilter(g: { rzp: string | null, difficulty: number }) {
+  const diff = g.difficulty === 0 ? t('drTrigger.difficulty.unlimited') : `≤${g.difficulty}`
+  return g.rzp ? `RZP: ${g.rzp} · ${diff}` : diff
 }
 
 onMounted(async () => {
@@ -157,9 +156,12 @@ async function startGame() {
   loading.value = true
   error.value = ''
   try {
-    const body: any = gameMode.value === 'rzp'
-      ? { rzp: selectedRzp.value, merged: gameMerged.value, practice: gamePractice.value }
-      : { difficulty: difficulty.value, merged: gameMerged.value, practice: gamePractice.value }
+    const body = {
+      difficulty: difficulty.value,
+      rzp: selectedRzp.value || undefined,
+      merged: gameMerged.value,
+      practice: gamePractice.value,
+    }
     const data = await useClientApi<any>('/dr-trigger/start', { method: 'POST', body })
     game.value = data.game
     trigger.value = data.trigger
@@ -368,28 +370,9 @@ onUnmounted(() => {
         <a href="https://github.com/EvanBrown96/drm_doc_dev/tree/main/public" target="_blank" class="text-indigo-400 hover:underline">EvanBrown96/drm_doc_dev</a>
       </p>
 
-      <!-- Mode + Difficulty/RZP + Start -->
+      <!-- Difficulty + RZP + Start -->
       <div v-if="user.signedIn" class="mb-6">
         <div class="mb-3">
-          <label class="font-bold text-sm block mb-1">{{ $t('drTrigger.mode.label') }}</label>
-          <div class="flex gap-1.5">
-            <button
-              class="px-3 py-1.5 text-sm transition-all duration-200 border"
-              :class="gameMode === 'normal' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
-              @click="gameMode = 'normal'"
-            >
-              {{ $t('drTrigger.mode.normal') }}
-            </button>
-            <button
-              class="px-3 py-1.5 text-sm transition-all duration-200 border"
-              :class="gameMode === 'rzp' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
-              @click="gameMode = 'rzp'"
-            >
-              RZP
-            </button>
-          </div>
-        </div>
-        <div v-if="gameMode === 'normal'" class="mb-3">
           <label class="font-bold text-sm block mb-1">{{ $t('drTrigger.difficulty.label') }}</label>
           <div class="flex gap-1.5 flex-wrap">
             <button
@@ -403,12 +386,15 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
-        <div v-else class="mb-3">
+        <div class="mb-3">
           <label class="font-bold text-sm block mb-1">{{ $t('drTrigger.rzp.label') }}</label>
           <select
             v-model="selectedRzp"
             class="block w-full max-w-xs font-mono shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50 p-2 border text-sm"
           >
+            <option value="">
+              {{ $t('drTrigger.rzp.all') }}
+            </option>
             <option v-for="r in rzpList" :key="r" :value="r">
               {{ r }}
             </option>
@@ -457,7 +443,7 @@ onUnmounted(() => {
       <div class="sticky top-0 z-10 bg-white shadow-md px-3 py-2 mb-2 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="text-gray-500 text-sm font-semibold">{{ $t('drTrigger.level', { level: (game?.levels ?? 0) + 1 }) }}</span>
-          <span class="text-xs text-gray-400">({{ game?.rzp ? `RZP: ${game.rzp}` : game?.difficulty === 0 ? $t('drTrigger.difficulty.unlimited') : `≤${game?.difficulty}` }})</span>
+          <span class="text-xs text-gray-400">({{ game ? formatGameFilter(game) : '' }})</span>
           <span v-if="game?.practice" class="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 font-semibold">{{ $t('drTrigger.practice.badge') }}</span>
         </div>
         <div class="font-mono font-bold text-2xl" :class="{ 'text-red-500': game && game.remainingTime < 30000, 'text-indigo-600': !game || game.remainingTime >= 30000 }">
@@ -660,7 +646,7 @@ onUnmounted(() => {
         >
           <span class="text-gray-500"><DateTime :value="g.createdAt" /></span>
           <span class="text-xs text-gray-400 text-right">
-            {{ g.rzp ? g.rzp : g.difficulty === 0 ? $t('drTrigger.difficulty.unlimited') : `≤${g.difficulty}` }}
+            {{ formatGameFilter(g) }}
             <span v-if="g.practice" class="bg-yellow-100 text-yellow-700 px-1 font-semibold ml-0.5">{{ $t('drTrigger.practice.badge') }}</span>
           </span>
           <span class="font-mono font-bold text-indigo-600 text-right">{{ g.levels }}</span>
@@ -694,24 +680,19 @@ onUnmounted(() => {
         {{ $t('drTrigger.leaderboard.title') }}
       </h2>
 
-      <!-- Leaderboard mode tabs -->
-      <div class="mb-3 flex items-center gap-3">
-        <div class="flex gap-1.5">
-          <button
-            class="px-3 py-1.5 text-sm transition-all duration-200 border"
-            :class="leaderboardMode === 'normal' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
-            @click="leaderboardMode = 'normal'; leaderboardRzp = ''"
-          >
-            {{ $t('drTrigger.mode.normal') }}
-          </button>
-          <button
-            class="px-3 py-1.5 text-sm transition-all duration-200 border"
-            :class="leaderboardMode === 'rzp' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
-            @click="leaderboardMode = 'rzp'; if (!leaderboardRzp && rzpList.length) leaderboardRzp = rzpList[0]"
-          >
-            RZP
-          </button>
-        </div>
+      <!-- Leaderboard filters -->
+      <div class="mb-3 flex flex-wrap items-center gap-3">
+        <select
+          v-model="leaderboardRzp"
+          class="block w-full max-w-xs font-mono shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50 p-2 border text-sm"
+        >
+          <option value="">
+            {{ $t('drTrigger.rzp.all') }}
+          </option>
+          <option v-for="r in rzpList" :key="r" :value="r">
+            {{ r }}
+          </option>
+        </select>
         <label class="flex items-center gap-1.5 cursor-pointer select-none">
           <input
             v-model="leaderboardMerged"
@@ -723,7 +704,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Difficulty selector -->
-      <div v-if="leaderboardMode === 'normal'" class="mb-3 flex gap-1.5 flex-wrap">
+      <div class="mb-3 flex gap-1.5 flex-wrap">
         <button
           v-for="d in DIFFICULTY_OPTIONS"
           :key="d"
@@ -733,18 +714,6 @@ onUnmounted(() => {
         >
           {{ d === 0 ? $t('drTrigger.difficulty.unlimited') : `≤${d}` }}
         </button>
-      </div>
-
-      <!-- RZP selector -->
-      <div v-else class="mb-3">
-        <select
-          v-model="leaderboardRzp"
-          class="block w-full max-w-xs font-mono shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50 p-2 border text-sm"
-        >
-          <option v-for="r in rzpList" :key="r" :value="r">
-            {{ r }}
-          </option>
-        </select>
       </div>
 
       <div class="bg-white shadow-md p-4">

@@ -60,9 +60,8 @@ export class DRTriggerService {
       throw new BadRequestException('You already have an ongoing game')
     }
 
-    const isRzpMode = !!rzp
-    const maxOptimal = isRzpMode ? 0 : difficulty > 0 ? difficulty * 100 : 0
-    const trigger = await this.getRandomTrigger([], maxOptimal, isRzpMode ? rzp : undefined, merged)
+    const maxOptimal = difficulty > 0 ? difficulty * 100 : 0
+    const trigger = await this.getRandomTrigger([], maxOptimal, rzp || undefined, merged)
     if (!trigger) {
       throw new BadRequestException('No triggers available for this difficulty')
     }
@@ -74,8 +73,8 @@ export class DRTriggerService {
     game.status = DRTriggerGameStatus.ONGOING
     game.remainingTime = INITIAL_TIME
     game.levels = 0
-    game.difficulty = isRzpMode ? 0 : difficulty
-    game.rzp = isRzpMode ? rzp! : null
+    game.difficulty = difficulty
+    game.rzp = rzp || null
     game.merged = merged
     game.practice = practice
     game.currentTriggerId = trigger.id
@@ -146,15 +145,9 @@ export class DRTriggerService {
       return this.endGame(game)
     }
 
-    const isRzpMode = !!game.rzp
-    const maxOptimal = isRzpMode ? 0 : game.difficulty > 0 ? game.difficulty * 100 : 0
+    const maxOptimal = game.difficulty > 0 ? game.difficulty * 100 : 0
     const usedTriggerIds = await this.getUsedTriggerIds(game.id)
-    const nextTrigger = await this.getRandomTrigger(
-      usedTriggerIds,
-      maxOptimal,
-      isRzpMode ? game.rzp! : undefined,
-      game.merged,
-    )
+    const nextTrigger = await this.getRandomTrigger(usedTriggerIds, maxOptimal, game.rzp ?? undefined, game.merged)
 
     if (!nextTrigger) {
       return this.endGame(game, true)
@@ -295,11 +288,11 @@ export class DRTriggerService {
 
     if (rzp) {
       qb.andWhere('g.rzp = :rzp', { rzp })
-    } else if (difficulty !== undefined) {
-      qb.andWhere('g.difficulty = :difficulty', { difficulty })
-      qb.andWhere('g.rzp IS NULL')
     } else {
       qb.andWhere('g.rzp IS NULL')
+    }
+    if (difficulty !== undefined) {
+      qb.andWhere('g.difficulty = :difficulty', { difficulty })
     }
 
     if (merged !== undefined) {
@@ -547,7 +540,8 @@ export class DRTriggerService {
     }
     if (rzp) {
       qb.andWhere('t.rzp = :rzp', { rzp })
-    } else if (maxOptimal > 0) {
+    }
+    if (maxOptimal > 0) {
       qb.andWhere('t.optimalMoves <= :maxOptimal', { maxOptimal })
     }
     return qb.getOne()
