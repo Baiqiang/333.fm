@@ -1,14 +1,19 @@
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   competition: PastCompetition
 }>()
+const i18n = useI18n()
+const metric = computed(() => competitionMetric(props.competition))
+const name = computed(() => props.competition.type === CompetitionType.FUN_CHALLENGE
+  ? competitionName(props.competition, undefined, i18n)
+  : props.competition.name)
 </script>
 
 <template>
   <div>
     <NuxtLink :to="competitionPath(competition)" class="text-blue-500 flex items-center">
       <h3 class="font-bold text-lg my-2">
-        {{ competition.name }}
+        {{ name }}
       </h3>
       <Icon name="solar:double-alt-arrow-right-linear" size="16" />
     </NuxtLink>
@@ -20,6 +25,7 @@ defineProps<{
         <template v-else>
           {{ formatResult(winner.best) }}
         </template>
+        <span v-if="metric" class="text-xs text-gray-500">{{ metric }}</span>
       </UserAvatarName>
     </div>
   </div>

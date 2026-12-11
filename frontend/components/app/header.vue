@@ -2,6 +2,7 @@
 const { data: daily } = await useApi<Competition>('/daily/on-going')
 const { data: weekly } = await useApi<Competition>('/weekly/on-going')
 const { data: league } = await useApi<Competition>('/league/on-going')
+const { data: funChallenges } = await useApi<{ onGoing: Competition[] }>('/fun-challenges/active')
 const { setLocale, setLocaleCookie, finalizePendingLocaleChange, t } = useI18n()
 const router = useRouter()
 const user = useUser()
@@ -33,15 +34,14 @@ const primaryNavs = computed(() => [
   onGoingNav(t('daily.shortTitle'), '/daily', daily),
   onGoingNav(t('league.title'), '/league', league),
   {
+    title: t('funChallenge.shortTitle'),
+    path: funChallenges.value?.onGoing.length === 1 ? competitionPath(funChallenges.value.onGoing[0]) : '/fun-challenges',
+    activePrefix: '/fun-challenges',
+  },
+  {
     title: t('practice.shortTitle'),
     path: '/practice',
   },
-  // ...(user.isFunChallengeAdmin
-  //   ? [{
-  //       title: t('funChallenge.admin.shortTitle'),
-  //       path: '/fun-challenges/admin',
-  //     }]
-  //   : []),
 ])
 const trainingNavs = useTrainingNavs()
 const toolNavs = useToolNavs()

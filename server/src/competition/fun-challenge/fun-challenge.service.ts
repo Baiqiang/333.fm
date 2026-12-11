@@ -10,11 +10,13 @@ import {
 import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import dayjs from 'dayjs'
+import { Algorithm } from 'insertionfinder'
 import { IPaginationOptions, paginate, Pagination } from 'nestjs-typeorm-paginate'
 import { Between, LessThan, Like, MoreThan, Repository } from 'typeorm'
 
 import { CreateFunChallengeDto } from '@/dtos/create-fun-challenge.dto'
 import { SubmitSolutionDto } from '@/dtos/submit-solution.dto'
+import { UpdateFunChallengeDto } from '@/dtos/update-fun-challenge.dto'
 import {
   CompetitionFormat,
   CompetitionMode,
@@ -97,8 +99,35 @@ export class FunChallengeService {
     return data
   }
 
-  getAdminCompetitions() {
-    return this.competitionsRepository.find({
+  async getActive() {
+    const [onGoing, upcoming] = await Promise.all([
+      this.competitionsRepository.find({
+        where: {
+          type: CompetitionType.FUN_CHALLENGE,
+          status: CompetitionStatus.ON_GOING,
+        },
+        relations: {
+          scrambles: true,
+        },
+        order: {
+          startTime: 'DESC',
+        },
+      }),
+      this.competitionsRepository.find({
+        where: {
+          type: CompetitionType.FUN_CHALLENGE,
+          status: CompetitionStatus.NOT_STARTED,
+        },
+        order: {
+          startTime: 'ASC',
+        },
+      }),
+    ])
+    return { onGoing, upcoming }
+  }
+
+  async getAdminCompetitions() {
+    const competitions = await this.competitionsRepository.find({
       where: {
         type: CompetitionType.FUN_CHALLENGE,
       },
@@ -110,6 +139,21 @@ export class FunChallengeService {
       },
       take: 50,
     })
+    if (competitions.length === 0) {
+      return competitions
+    }
+    const counts: { competitionId: number; attendees: string }[] = await this.submissionsRepository
+      .createQueryBuilder('s')
+      .select('s.competition_id', 'competitionId')
+      .addSelect('COUNT(DISTINCT s.user_id)', 'attendees')
+      .where('s.competition_id IN (:...ids)', { ids: competitions.map(c => c.id) })
+      .groupBy('s.competition_id')
+      .getRawMany()
+    const countMap = new Map(counts.map(c => [Number(c.competitionId), Number(c.attendees)]))
+    for (const competition of competitions) {
+      competition.attendees = countMap.get(competition.id) ?? 0
+    }
+    return competitions
   }
 
   async getCompetition(alias: string) {
@@ -151,25 +195,10 @@ export class FunChallengeService {
       throw new BadRequestException('Invalid fun challenge type')
     }
     const scrambleCount = this.scrambleCount(dto.format)
-    const startTime = new Date(dto.startTime)
-    const endTime = new Date(dto.endTime)
-    if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
-      throw new BadRequestException('Invalid start or end time')
-    }
-    if (endTime <= startTime) {
-      throw new BadRequestException('endTime must be later than startTime')
-    }
-    if (dto.scrambles && dto.scrambles.length !== scrambleCount) {
-      throw new BadRequestException(`Expected ${scrambleCount} scrambles`)
-    }
+    const { startTime, endTime } = this.parseTimeRange(dto.startTime, dto.endTime)
+    const scrambles = this.parseScrambles(dto.scrambles, scrambleCount)
 
-    const date = dayjs(startTime).format('YYYY-MM-DD')
-    const subType = dto.subType as unknown as SharedCompetitionSubType
-    const slug = funChallengeSlug(subType)
-    const sequence = await this.nextSequence(slug, date)
     const competition = new Competitions()
-    competition.alias = `${slug}-${date}-${sequence}`
-    competition.name = `${funChallengeLabel(subType)} ${date} #${sequence}`
     competition.type = CompetitionType.FUN_CHALLENGE
     competition.subType = dto.subType
     competition.format = dto.format
@@ -177,19 +206,34 @@ export class FunChallengeService {
     competition.startTime = startTime
     competition.endTime = endTime
     competition.status = startTime <= new Date() ? CompetitionStatus.ON_GOING : CompetitionStatus.NOT_STARTED
+    await this.assignAliasAndName(competition)
     await this.competitionsRepository.save(competition)
 
-    const scrambleStrings = dto.scrambles?.length ? dto.scrambles : generateScrambles(scrambleCount)
-    const scrambles = scrambleStrings.map((scrambleString, index) => {
-      const scramble = new Scrambles()
-      scramble.number = index + 1
-      scramble.scramble = scrambleString
-      scramble.competitionId = competition.id
-      return scramble
-    })
-    await this.scramblesRepository.save(scrambles)
-    competition.scrambles = scrambles
+    competition.scrambles = await this.saveScrambles(competition, scrambles ?? generateScrambles(scrambleCount))
     return competition
+  }
+
+  async updateCompetition(alias: string, dto: UpdateFunChallengeDto) {
+    const competition = await this.requireCompetition(alias)
+    if (competition.status !== CompetitionStatus.NOT_STARTED || competition.hasStarted) {
+      throw new BadRequestException('Only not-started competitions can be edited')
+    }
+    const { startTime, endTime } = this.parseTimeRange(dto.startTime, dto.endTime)
+    const scrambles = this.parseScrambles(dto.scrambles, this.scrambleCount(competition.format))
+    const dateChanged = dayjs(startTime).format('YYYY-MM-DD') !== dayjs(competition.startTime).format('YYYY-MM-DD')
+    competition.startTime = startTime
+    competition.endTime = endTime
+    if (startTime <= new Date()) {
+      competition.status = CompetitionStatus.ON_GOING
+    }
+    if (dateChanged) {
+      await this.assignAliasAndName(competition)
+    }
+    if (scrambles) {
+      await this.scramblesRepository.delete({ competitionId: competition.id })
+      competition.scrambles = await this.saveScrambles(competition, scrambles)
+    }
+    return this.competitionsRepository.save(competition)
   }
 
   async start(alias: string) {
@@ -197,8 +241,13 @@ export class FunChallengeService {
     if (competition.status === CompetitionStatus.ENDED) {
       throw new BadRequestException('Competition has ended')
     }
+    const now = new Date()
+    if (competition.status === CompetitionStatus.NOT_STARTED && competition.endTime) {
+      const duration = competition.endTime.getTime() - competition.startTime.getTime()
+      competition.endTime = new Date(now.getTime() + duration)
+    }
     competition.status = CompetitionStatus.ON_GOING
-    competition.startTime = new Date()
+    competition.startTime = now
     return this.competitionsRepository.save(competition)
   }
 
@@ -226,6 +275,9 @@ export class FunChallengeService {
   }
 
   submitSolution(competition: Competitions, user: Users, solution: SubmitSolutionDto) {
+    if (!competition.hasStarted) {
+      throw new BadRequestException('Competition has not started')
+    }
     return this.weeklyService.submitSolution(competition, user, solution, scramble =>
       this.scoreSolution(competition, scramble, solution),
     )
@@ -250,6 +302,56 @@ export class FunChallengeService {
       throw new NotFoundException('Competition not found')
     }
     return competition
+  }
+
+  private parseTimeRange(start: string, end: string) {
+    const startTime = new Date(start)
+    const endTime = new Date(end)
+    if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+      throw new BadRequestException('Invalid start or end time')
+    }
+    if (endTime <= startTime) {
+      throw new BadRequestException('endTime must be later than startTime')
+    }
+    return { startTime, endTime }
+  }
+
+  private parseScrambles(scrambles: string[] | undefined, expectedCount: number) {
+    const trimmed = scrambles?.map(scramble => scramble.trim()).filter(Boolean)
+    if (!trimmed?.length) {
+      return null
+    }
+    if (trimmed.length !== expectedCount) {
+      throw new BadRequestException(`Expected ${expectedCount} scrambles`)
+    }
+    trimmed.forEach((scramble, index) => {
+      try {
+        new Algorithm(scramble)
+      } catch {
+        throw new BadRequestException(`Invalid scramble #${index + 1}: ${scramble}`)
+      }
+    })
+    return trimmed
+  }
+
+  private async assignAliasAndName(competition: Competitions) {
+    const date = dayjs(competition.startTime).format('YYYY-MM-DD')
+    const subType = competition.subType as unknown as SharedCompetitionSubType
+    const slug = funChallengeSlug(subType)
+    const sequence = await this.nextSequence(slug, date)
+    competition.alias = `${slug}-${date}-${sequence}`
+    competition.name = `${funChallengeLabel(subType)} ${date} #${sequence}`
+  }
+
+  private saveScrambles(competition: Competitions, scrambleStrings: string[]) {
+    const scrambles = scrambleStrings.map((scrambleString, index) => {
+      const scramble = new Scrambles()
+      scramble.number = index + 1
+      scramble.scramble = scrambleString
+      scramble.competitionId = competition.id
+      return scramble
+    })
+    return this.scramblesRepository.save(scrambles)
   }
 
   private async nextSequence(slug: string, date: string) {

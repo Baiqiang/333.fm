@@ -3,6 +3,7 @@ import {
   calculateSolutionScore,
   DNF,
   funChallengeMetric,
+  getCenterOrientations,
   isCenterSolvedChallenge,
   isFunChallengeSubType,
   MoveMetric,
@@ -81,12 +82,18 @@ export function useComputedState(props: { scramble: Scramble, competition?: Comp
       requireCentersRestored: true,
     }).centersRestored
   })
+  const centerOrientations = computed<number[] | null>(() => {
+    if (!requireCentersRestored.value || !solutionAlg.value)
+      return null
+    return getCenterOrientations(`${props.scramble.scramble} ${replaceQuote(form.solution)}`)
+  })
   return {
     moves,
     htmMoves,
     isSolved,
     solutionAlg,
     centersRestored,
+    centerOrientations,
     challengeMetric,
   }
 }

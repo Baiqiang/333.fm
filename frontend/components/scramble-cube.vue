@@ -8,6 +8,7 @@ const props = defineProps<{
   }
   /** The competition has ended or the user has submitted to this scramble. */
   finished?: boolean
+  centers?: (number | null)[]
 }>()
 const mode = usePreference('scrambleCubeMode', 'each')
 const revealed = ref(false)
@@ -19,7 +20,7 @@ const settingsOpen = ref(false)
 
 <template>
   <div :class="showCube ? 'flex flex-col items-start' : 'flex items-center gap-1'">
-    <CubeExpanded v-if="showCube" :moves="moves" :cubie-cube="cubieCube" class="w-full" />
+    <CubeExpanded v-if="showCube" :moves="moves" :cubie-cube="cubieCube" :centers="centers" class="w-full" />
     <button
       v-else
       class="my-2 flex items-center gap-1 text-sm text-blue-500 hover:text-blue-600"

@@ -49,6 +49,8 @@ const status = computed(() => {
   return getStatus(cube, props.submission.phase)
 })
 const isChain = computed(() => props.chain || props.submission.competition?.type === CompetitionType.FMC_CHAIN)
+const metric = computed(() => competitionMetric(props.competition ?? props.submission.competition))
+const showHtmAnalysisNote = computed(() => !!metric.value && metric.value !== 'HTM')
 const analysis = useSubmissionAnalysis(
   () => props.submission.id,
   () => !props.submission.hideSolution && !isChain.value && !!props.submission.comment && (showComment.value || props.alwaysExpanded),
@@ -102,7 +104,8 @@ const formattedSolution = computed<string>(() => {
     competitionInfo.push(t('weekly.scramble', { number: scramble.number }))
   solution.push(competitionInfo.join(' - '))
   solution.push(`Scramble:\n${scramble?.scramble}`)
-  solution.push(`Solution:\n${props.submission.solution} (${formatResult(props.submission.moves)})`)
+  const moves = formatResult(props.submission.moves)
+  solution.push(`Solution:\n${props.submission.solution} (${metric.value ? `${moves} ${metric.value}` : moves})`)
   solution.push(props.submission.comment)
   solution.push(`By ${user?.name}\n${formatDateTime(props.submission.createdAt)}`)
   const link = submissionLink(competition, scramble, props.submission, location.value.origin ?? '')
@@ -132,7 +135,7 @@ watch(() => props.expanded, (expanded) => {
         <DateTime :value="submission.createdAt" />
         <slot name="extra" v-bind="submission" />
       </template>
-      <SubmissionMoves :submission="submission" class="text-lg" :chain="chain" />
+      <SubmissionMoves :submission="submission" class="text-lg" :chain="chain" :metric="metric" />
     </UserAvatarInfo>
     <SubmissionInfo
       v-if="submission.competition"
@@ -143,7 +146,7 @@ watch(() => props.expanded, (expanded) => {
         <div class="text-sm text-gray-400 basis-full">
           {{ $t('weekly.results') }}
         </div>
-        <SubmissionMoves :submission="submission" :chain="chain" />
+        <SubmissionMoves :submission="submission" :chain="chain" :metric="metric" />
       </template>
       <div v-if="submission.competition" class="text-sm text-gray-400 basis-full">
         {{ $t('weekly.solution.label') }}
@@ -183,12 +186,18 @@ watch(() => props.expanded, (expanded) => {
         />
       </div>
       <template v-if="alwaysExpanded">
+        <div v-if="analysis && showHtmAnalysisNote" class="text-xs text-gray-400">
+          {{ $t('funChallenge.analysisHtmNote') }}
+        </div>
         <SubmissionStepAnalysis v-if="analysis" :analysis="analysis" />
         <Sequence v-if="submission.comment" :sequence="submission.comment" class="bg-gray-200 dark:bg-gray-800 font-mono" />
         <SubmissionAttachments :attachments="submission.attachments" :show="showAttachment" @hide="showAttachment = false" />
       </template>
       <TransitionHeight v-else>
         <div v-if="showComment" class="basis-full">
+          <div v-if="analysis && showHtmAnalysisNote" class="text-xs text-gray-400">
+            {{ $t('funChallenge.analysisHtmNote') }}
+          </div>
           <SubmissionStepAnalysis v-if="analysis" :analysis="analysis" />
           <Sequence :sequence="submission.comment" class="bg-gray-200 dark:bg-gray-800 font-mono" />
           <SubmissionAttachments :attachments="submission.attachments" :show="showAttachment" @hide="showAttachment = false" />

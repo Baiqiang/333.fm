@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const props = defineProps<{
   results: Result[]
+  metric?: string | null
 }>()
 const showAverage = computed(() => props.results[0].values.length > 1)
 const bests = computed(() => [0, 1, 2].map(i => Math.min(...props.results.map(result => result.values[i]).filter(v => v > 0))))
@@ -26,6 +27,7 @@ const gridTemplate = computed(() => {
         </div>
         <div class="col-span-4">
           {{ $t('result.solves') }}
+          <span v-if="metric" class="font-normal text-gray-500">({{ metric }})</span>
         </div>
       </div>
       <WeeklyResult v-for="result in results" :key="result.user.id" :result="result" :bests="bests" />

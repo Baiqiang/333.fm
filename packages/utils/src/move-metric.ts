@@ -61,7 +61,7 @@ export function funChallengeMetric(subType: CompetitionSubType): MoveMetric {
 }
 
 export function centersRestored(sequence: string): boolean {
-  const counts = getFaceTurnCounts(sequence)
+  const counts = getCenterOrientations(sequence)
   return counts !== null && counts.every(count => count === 0)
 }
 
@@ -100,16 +100,17 @@ export function calculateSolutionScore(
 }
 
 export function calculateMoveMetric(sequence: string, metric = MoveMetric.HTM): number {
-  const algorithm = new Algorithm(removeComment(sequence))
+  const cleanSequence = removeComment(sequence)
   switch (metric) {
     case MoveMetric.QTM:
-      return algorithm.twists.reduce((sum, twist) => sum + (isHalfTurn(twist) ? 2 : 1), 0)
-    case MoveMetric.ATM:
-      return countAxialTurns(algorithm.twists)
+      return new Algorithm(cleanSequence).twists.reduce((sum, twist) => sum + (isHalfTurn(twist) ? 2 : 1), 0)
     case MoveMetric.STM:
+      return countSliceTurns(parseTurns(cleanSequence))
+    case MoveMetric.ATM:
+      return countAxialTurns(parseTurns(cleanSequence))
     case MoveMetric.HTM:
     default:
-      return algorithm.length
+      return new Algorithm(cleanSequence).length
   }
 }
 
@@ -117,20 +118,78 @@ function isHalfTurn(twist: number): boolean {
   return twist % 4 === 2
 }
 
-function countAxialTurns(twists: readonly number[]): number {
+interface ParsedTurns {
+  twists: readonly number[]
+  // rotationAxes[i]: axes (in the original orientation) of explicit rotations written right before twists[i]
+  rotationAxes: number[][]
+}
+
+const TOKEN_REGEX = /(?:2?[UDRLFB]w|[UDRLFB])[2']?|[xyz][2']?/g
+const ROTATION_FACE: Record<string, string> = { x: 'R', y: 'U', z: 'F' }
+
+// `insertionfinder` folds rotations into the following twists (`R y B` -> `R L y`), so rotation positions are
+// tracked separately: a rotation only commutes with turns on its own axis.
+function parseTurns(sequence: string): ParsedTurns {
+  const { twists } = new Algorithm(sequence)
+  const rotationAxes: number[][] = twists.map(() => [])
+  const prefix: string[] = []
+  let twistIndex = 0
+  for (const token of sequence.match(TOKEN_REGEX) ?? []) {
+    const rotationFace = ROTATION_FACE[token[0]]
+    if (rotationFace) {
+      if (twistIndex < twists.length) {
+        const probe = new Algorithm([...prefix, rotationFace].join(' ')).twists
+        rotationAxes[twistIndex].push(probe[probe.length - 1] >>> 3)
+      }
+    }
+    else {
+      twistIndex++
+    }
+    prefix.push(token)
+  }
+  return { twists, rotationAxes }
+}
+
+function isSeparatedByRotation({ rotationAxes }: ParsedTurns, index: number, axis: number): boolean {
+  return rotationAxes[index].some(rotationAxis => rotationAxis !== axis)
+}
+
+function countAxialTurns(turns: ParsedTurns): number {
   let count = 0
   let currentAxis: number | null = null
-  for (const twist of twists) {
+  turns.twists.forEach((twist, index) => {
     const axis = twist >>> 3
-    if (axis !== currentAxis) {
+    if (axis !== currentAxis || isSeparatedByRotation(turns, index, axis)) {
       count++
       currentAxis = axis
     }
+  })
+  return count
+}
+
+// A slice move is two adjacent opposite-face turns in the same direction: `R L'`, `R' L` or `R2 L2`.
+function countSliceTurns(turns: ParsedTurns): number {
+  const { twists } = turns
+  let count = 0
+  for (let i = 0; i < twists.length; i++) {
+    const next = twists[i + 1]
+    if (next !== undefined && isSliceTurn(twists[i], next) && !isSeparatedByRotation(turns, i + 1, next >>> 3)) {
+      i++
+    }
+    count++
   }
   return count
 }
 
-function getFaceTurnCounts(sequence: string): number[] | null {
+function isSliceTurn(a: number, b: number): boolean {
+  return a >>> 3 === b >>> 3 && a >>> 2 !== b >>> 2 && (a % 4) + (b % 4) === 4
+}
+
+/**
+ * Net clockwise quarter turns (0-3) of each center in face order U, D, R, L, F, B, measured in the original
+ * orientation with whole-cube rotations removed.
+ */
+export function getCenterOrientations(sequence: string): number[] | null {
   try {
     const alg = new Algorithm(removeComment(sequence))
     alg.clearFlags(0)

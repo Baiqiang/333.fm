@@ -76,7 +76,12 @@ watch(() => form.mode, (mode) => {
     form.solution = t('weekly.regular.unlimitedSubmitted')
 })
 const uploadingPromise = ref<Promise<any>>()
-const { moves, htmMoves, isSolved, centersRestored, challengeMetric } = useComputedState(props, form)
+const { moves, htmMoves, isSolved, centersRestored, centerOrientations, challengeMetric } = useComputedState(props, form)
+const CENTER_FACES = ['U', 'D', 'R', 'L', 'F', 'B']
+const unrestoredCenters = computed(() => (centerOrientations.value ?? [])
+  .map((orientation, face) => ({ face: CENTER_FACES[face], orientation }))
+  .filter(({ orientation }) => orientation !== 0))
+const unrestoredCenterArrows = computed(() => centerOrientations.value?.map(orientation => orientation === 0 ? null : orientation))
 const isOnGoing = computed(() => isInStatus(props.competition, CompetitionStatus.ON_GOING))
 const canSubmit = computed(() => props.allowSubmit || isOnGoing.value)
 const solutionState = computed<boolean | null>(() => {
@@ -259,9 +264,18 @@ function reset() {
           <div v-if="centersRestored === true" class="text-green-500 text-bold">
             {{ $t('funChallenge.centerRestored') }}
           </div>
-          <div v-else-if="centersRestored === false" class="text-red-500 text-bold">
-            {{ $t('funChallenge.centerNotRestored') }}
-          </div>
+          <template v-else-if="centersRestored === false">
+            <div class="text-red-500 text-bold">
+              {{ $t('funChallenge.centerNotRestored') }}:
+              {{ unrestoredCenters.map(({ face, orientation }) => `${face} ${$t(`funChallenge.centerTurns.${orientation}`)}`).join(', ') }}
+            </div>
+            <CubeExpanded
+              v-if="unrestoredCenterArrows"
+              :moves="`${scramble.scramble} ${replaceQuote(form.solution)}`"
+              :centers="unrestoredCenterArrows"
+              class="my-1"
+            />
+          </template>
           <div v-if="moves !== DNF && challengeMetric" class="text-green-500 text-bold">
             <template v-if="challengeMetric === 'HTM'">
               {{ $t('funChallenge.metricMoves', { metric: challengeMetric, moves }) }}

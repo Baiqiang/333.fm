@@ -15,6 +15,7 @@ const { data: tutorials } = await useApi<Tutorial[]>('/tutorial')
 const { data: weekly } = await useApi<Competition>('/weekly/on-going')
 const { data: daily } = await useApi<Competition>('/daily/on-going')
 const { data: league } = await useApi<LeagueSeason>('/league/season/next')
+const { data: funChallenges } = await useApi<{ onGoing: Competition[] }>('/fun-challenges/active')
 const bgs = ['#FF4B4B', '#4CAF50', '#2196F3', '#FFC107', '#9C27B0', '#FF9800']
 const logoColors = ref(Array.from({ length: 9 }, (_, i) => bgs[i % bgs.length]))
 onMounted(() => {
@@ -66,6 +67,15 @@ onMounted(() => {
 
     <div class="contents lg:flex lg:flex-col lg:gap-4 lg:flex-1 lg:min-w-0">
       <HomeCompetition v-if="daily" :competition="daily" icon="mdi:calendar-today" class="order-4" />
+
+      <HomeCompetition
+        v-for="competition in funChallenges?.onGoing"
+        :key="competition.id"
+        :competition="competition"
+        icon="mdi:party-popper"
+        hide-cube
+        class="order-4"
+      />
 
       <HomeEntries class="order-6" />
 

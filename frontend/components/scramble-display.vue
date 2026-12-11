@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Competition, Scramble } from '~/utils/competition'
+import { getCenterOrientations, isCenterSolvedChallenge } from '@333fm/utils'
 
 const props = withDefaults(defineProps<{
   scramble: string
@@ -22,6 +23,12 @@ const props = withDefaults(defineProps<{
   finished: false,
 })
 const printable = computed(() => !!props.printSource || !!(props.competition && props.attempt))
+const centers = computed(() => {
+  const subType = props.competition?.subType
+  if (props.cubieCube || typeof subType !== 'number' || !isCenterSolvedChallenge(subType))
+    return undefined
+  return getCenterOrientations(props.scramble) ?? undefined
+})
 </script>
 
 <template>
@@ -45,6 +52,6 @@ const printable = computed(() => !!props.printSource || !!(props.competition && 
     :competition="competition"
     :attempt="attempt"
   />
-  <ScrambleCube v-if="optionalCube" :moves="scramble" :cubie-cube="cubieCube" :finished="finished" />
-  <CubeExpanded v-else :moves="scramble" :cubie-cube="cubieCube" />
+  <ScrambleCube v-if="optionalCube" :moves="scramble" :cubie-cube="cubieCube" :finished="finished" :centers="centers" />
+  <CubeExpanded v-else :moves="scramble" :cubie-cube="cubieCube" :centers="centers" />
 </template>

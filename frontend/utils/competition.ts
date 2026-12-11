@@ -4,6 +4,9 @@ import {
   DNF,
   DNS,
   formatResult,
+  funChallengeMetric,
+  isFunChallengeSubType,
+  type MoveMetric,
   competitionPath as sharedCompetitionPath,
   submissionLink as sharedSubmissionLink,
 } from '@333fm/utils'
@@ -346,11 +349,21 @@ export function competitionName(
       if (scramble)
         return `${competition.name} R${scramble.roundNumber}-A${scramble.number}`
       return `${competition.name}`
-    case CompetitionType.FUN_CHALLENGE:
-      return competition.name
+    case CompetitionType.FUN_CHALLENGE: {
+      const matches = competition.alias.match(/-(\d{4}-\d{2}-\d{2})-(\d+)$/)
+      if (!matches)
+        return competition.name
+      return t('funChallenge.name', { type: t(`funChallenge.types.${competition.subType}`), date: matches[1], index: matches[2] })
+    }
     default:
       return competition.name
   }
+}
+
+export function competitionMetric(competition?: Pick<Competition, 'type' | 'subType'> | null): MoveMetric | null {
+  if (competition?.type !== CompetitionType.FUN_CHALLENGE || !isFunChallengeSubType(competition.subType))
+    return null
+  return funChallengeMetric(competition.subType)
 }
 
 export function submissionLink(competition: Competition, scramble?: { number: number, roundNumber?: number }, submission?: Submission, baseUrl = '') {

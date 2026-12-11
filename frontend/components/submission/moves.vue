@@ -2,6 +2,7 @@
 const props = defineProps<{
   submission: Submission
   chain?: boolean
+  metric?: string | null
 }>()
 const isChain = computed(() => props.chain || props.submission.competition?.type === CompetitionType.FMC_CHAIN)
 const isRegular = computed(() => props.submission.mode === CompetitionMode.REGULAR && !isChain.value)
@@ -31,6 +32,7 @@ const moves = computed(() => {
     }"
   >
     {{ moves }}
+    <span v-if="metric" class="text-xs font-normal">{{ metric }}</span>
   </div>
   <div v-else class="text-gray-500 font-bold">
     DNF

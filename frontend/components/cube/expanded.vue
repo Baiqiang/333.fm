@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Group } from 'two.js/src/group'
+import type { Path } from 'two.js/src/path'
 import type { Rectangle } from 'two.js/src/shapes/rectangle'
 import type { CubeFace } from '~/utils/cube'
 import { Algorithm, Cube } from 'insertionfinder'
@@ -13,6 +14,11 @@ const props = defineProps<{
     placement: number
   }
   best?: boolean
+  /**
+   * Center orientation (clockwise quarter turns) per face in order U, D, R, L, F, B; `null` hides the arrow.
+   * Arrows are measured without rotations, so the net is drawn without rotations too.
+   */
+  centers?: (number | null)[]
 }>()
 
 const cubeElement = ref<HTMLElement>()
@@ -22,7 +28,10 @@ const facelet = computed(() => {
     return Cube.fromCubieCube(props.cubieCube.corners, props.cubieCube.edges, props.cubieCube.placement).toFaceletString()
   try {
     const cube = new Cube()
-    cube.twist(new Algorithm(removeComment(props.moves || '')))
+    const algorithm = new Algorithm(removeComment(props.moves || ''))
+    if (props.centers)
+      algorithm.clearFlags(0)
+    cube.twist(algorithm)
     if (props.best) {
       // cube = cube.getBestPlacement()
     }
@@ -35,6 +44,8 @@ const facelet = computed(() => {
 const colors = useCubeColors()
 let two: Two
 let group: Group
+const rects: Rectangle[] = []
+const arrows: Path[] = []
 let scale = 1
 function setSize() {
   const dom = cubeElement.value!
@@ -70,18 +81,55 @@ function init() {
     rect.fill = colors.value[facelet.value[i] as CubeFace]
     rect.stroke = 'black'
     group.add(rect)
+    rects.push(rect)
   }
+  for (let face = 0; face < 6; face++) {
+    const center = rects[face * 9 + 4]
+    arrows.push(makeArrow(center.position.x, center.position.y, rectSize))
+  }
+  updateArrows()
   group.position.set(0, 0)
   two.update()
   window.addEventListener('resize', setSize)
 }
-watch([facelet, colors], () => {
-  if (!group || group.children.length < facelet.value.length)
+function makeArrow(x: number, y: number, size: number) {
+  const s = size / 100
+  const arrow = two.makePath(
+    0,
+    -36 * s,
+    28 * s,
+    -4 * s,
+    10 * s,
+    -4 * s,
+    10 * s,
+    34 * s,
+    -10 * s,
+    34 * s,
+    -10 * s,
+    -4 * s,
+    -28 * s,
+    -4 * s,
+  )
+  arrow.position.set(x, y)
+  arrow.fill = 'black'
+  arrow.stroke = 'white'
+  arrow.linewidth = 1.5
+  group.add(arrow)
+  return arrow
+}
+function updateArrows() {
+  arrows.forEach((arrow, face) => {
+    const orientation = props.centers?.[face]
+    arrow.visible = orientation !== undefined && orientation !== null
+    arrow.rotation = (orientation ?? 0) * Math.PI / 2
+  })
+}
+watch([facelet, colors, () => props.centers], () => {
+  if (!group || rects.length < facelet.value.length)
     return
-  for (let i = 0; i < facelet.value.length; i++) {
-    const rect = group.children[i] as Rectangle
-    rect.fill = colors.value[facelet.value[i] as CubeFace]
-  }
+  for (let i = 0; i < facelet.value.length; i++)
+    rects[i].fill = colors.value[facelet.value[i] as CubeFace]
+  updateArrows()
   two.update()
 })
 onMounted(async () => {

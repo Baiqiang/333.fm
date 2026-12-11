@@ -33,11 +33,19 @@ export class FunChallengeController {
     return competition
   }
 
+  @Get('active')
+  public async getActive() {
+    return this.funChallengeService.getActive()
+  }
+
   @Get(':alias')
   public async getCompetition(@Param('alias') alias: string) {
     const competition = await this.funChallengeService.getCompetition(alias)
     if (!competition) {
       throw new NotFoundException()
+    }
+    if (!competition.hasStarted) {
+      competition.scrambles = []
     }
     return competition
   }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
 const { params } = useRoute()
 const bus = useEventBus('submission')
 const user = useUser()
@@ -13,6 +14,8 @@ if (!data.value || error.value) {
 const competition = ref<Competition>(data.value)
 const isOnGoing = computed(() => isInStatus(competition.value, CompetitionStatus.ON_GOING))
 const typeLabel = computed(() => t(`funChallenge.types.${competition.value.subType}`))
+const metric = computed(() => competitionMetric(competition.value))
+const name = computed(() => competitionName(competition.value, undefined, i18n))
 const submissions = reactive<Record<number, Submission[]>>({})
 const mySubmissions = computed(() => {
   const ret: Record<number, Submission[]> = {}
@@ -32,7 +35,7 @@ async function fetchSubmissions() {
     Object.assign(submissions, data.value)
 }
 useSeoMeta({
-  title: `${competition.value.name} - ${t('funChallenge.title')}`,
+  title: () => `${name.value} - ${t('funChallenge.title')}`,
 })
 useIntervalFn(fetchSubmissions, 5000)
 bus.on(fetchSubmissions)
@@ -42,7 +45,7 @@ bus.on(fetchSubmissions)
   <div>
     <BackTo to="/fun-challenges" :label="$t('funChallenge.title')" />
     <Heading1>
-      {{ competition.name }}
+      {{ name }}
     </Heading1>
     <WeeklyStatus :competition="competition" />
     <div class="my-2 text-sm bg-gray-50 border-l-2 md:border-l-4 border-blue-500 p-3">
@@ -52,17 +55,26 @@ bus.on(fetchSubmissions)
       <div>
         {{ $t('common.format') }}: {{ competition.format === CompetitionFormat.MO3 ? $t('common.mo3') : $t('common.bo1') }}
       </div>
+      <div>
+        {{ $t('funChallenge.metric') }}: <b>{{ metric }}</b>
+      </div>
+      <div class="mt-1">
+        {{ $t(`funChallenge.ruleDetails.${competition.subType}`) }}
+      </div>
       <div class="mt-1">
         {{ $t('funChallenge.rules') }}
       </div>
     </div>
     <CompetitionSiblings :competition="competition" />
-    <Tabs>
+    <div v-if="!competition.scrambles.length" class="font-semibold my-4">
+      {{ $t('funChallenge.notStarted') }}
+    </div>
+    <Tabs v-else>
       <Tab v-if="!isOnGoing" :name="$t('weekly.results')" hash="results">
-        <WeeklyResults :results="results!.regular" />
+        <WeeklyResults :results="results!.regular" :metric="metric" />
       </Tab>
       <Tab v-if="!isOnGoing && results?.unlimited.length" :name="$t('weekly.unlimitedResults')" hash="results-unlimited">
-        <WeeklyResults :results="results!.unlimited" />
+        <WeeklyResults :results="results!.unlimited" :metric="metric" />
       </Tab>
       <Tab
         v-for="scramble in competition.scrambles"
