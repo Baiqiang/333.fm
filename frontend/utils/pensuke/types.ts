@@ -1,3 +1,4 @@
+import type { Cube } from 'insertionfinder'
 import type { CubeState } from '~/utils/fr/cube'
 import type { AxisKey } from '~/utils/fr/types'
 
@@ -60,6 +61,7 @@ export interface PensukeParseResult {
   drAxis: string
   lastDirection: 'normal' | 'inverse'
   state: CubeState | null
+  cube: Cube | null
   isHtr: boolean
 }
 

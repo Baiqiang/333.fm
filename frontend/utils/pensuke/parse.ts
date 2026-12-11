@@ -52,6 +52,7 @@ export function parsePensukeInput(scramble: string, solution: string): PensukePa
         drAxis: '',
         lastDirection: 'normal',
         state: null,
+        cube: null,
         isHtr: false,
       }
     }
@@ -103,6 +104,7 @@ export function parsePensukeInput(scramble: string, solution: string): PensukePa
         drAxis: 'U/D',
         lastDirection: 'normal',
         state: null,
+        cube: null,
         isHtr: false,
       }
     }
@@ -121,6 +123,7 @@ export function parsePensukeInput(scramble: string, solution: string): PensukePa
     drAxis: 'U/D',
     lastDirection,
     state,
+    cube,
     isHtr,
   }
 }

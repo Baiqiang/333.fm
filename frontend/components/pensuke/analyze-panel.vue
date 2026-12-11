@@ -27,7 +27,7 @@ async function runAnalyze() {
 
   const parsed = parsePensukeInput(scramble.value, solution.value)
   parseResult.value = parsed
-  if (!parsed.ok || !parsed.state)
+  if (!parsed.ok || !parsed.state || !parsed.cube)
     return
   if (!parsed.isHtr)
     return
@@ -36,7 +36,7 @@ async function runAnalyze() {
   const { solveLeaveSlice } = await import('~/utils/pensuke/solver')
   const cache = { ud: [], fb: [], rl: [] } as Record<AxisKey, LsSolution[]>
   for (const axis of AXIS_TABS)
-    cache[axis] = solveLeaveSlice(parsed.state, axis, axis, 14, parsed.scrambleMoves)
+    cache[axis] = solveLeaveSlice(parsed.state, parsed.cube, axis, axis)
   solutionsCache.value = cache
   searching.value = false
 }
