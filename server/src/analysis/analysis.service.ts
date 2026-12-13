@@ -1,6 +1,7 @@
 import {
   analyzeSkeleton,
   DNF,
+  DNS,
   drCoordinate,
   frameMoves,
   getDRCosetInfo,
@@ -31,7 +32,7 @@ import { solveEODR } from '@/utils/eo-dr'
 import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 21
+export const ANALYSIS_VERSION = 22
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
@@ -46,6 +47,38 @@ const STATS_EXCLUDED_SUB_TYPES = [
   CompetitionSubType.JZP_PRACTICE,
 ]
 
+/**
+ * Users whose mean over all public solutions is above this join neither the radar pool nor the comparison
+ * list, to leave out beginners. Their solutions are not cut one by one, which would keep only their best ones.
+ */
+export const RADAR_MAX_MOVES = 28
+/** Analyzed solutions (and samples per axis) a user needs to join the pool the radar ranks against. */
+export const RADAR_MIN_COUNT = 50
+/** Analyzed solutions (and samples per axis) a user needs to be scored against the pool. */
+export const RADAR_SHOW_COUNT = 20
+/** `drGap` and `afterDrGap` are the moves above the optimal DR from the EO and the optimal finish from the DR. */
+const RADAR_AXES = ['mean', 'drGap', 'afterDrGap', 'niss', 'trigger', 'dnf'] as const
+/** Axes where a higher value ranks better; the others are move counts and the DNF rate. */
+const RADAR_HIGHER_BETTER: RadarAxis[] = ['niss', 'trigger']
+
+export type RadarAxis = (typeof RADAR_AXES)[number]
+
+export interface RadarUser {
+  id: number
+  name: string
+  wcaId: string
+  count: number
+  /** Mean over all public solutions, analyzed or not. */
+  overallMean: number | null
+  values: Record<RadarAxis, number | null>
+  /** Solutions each value is averaged over. */
+  samples: Record<RadarAxis, number>
+  /** Share of the triggers taken by the most used one. */
+  triggerTopShare: number | null
+  /** Percentile among the pool, 100 for the best. Null without enough samples. */
+  scores?: Record<RadarAxis, number | null>
+}
+
 export interface AnalysisJob {
   submissionId: number
 }
@@ -59,6 +92,7 @@ export interface AnalyzeOptions {
 export class AnalysisService {
   private readonly logger = new Logger(AnalysisService.name)
   private statsCache: { value: unknown; expires: number } | null = null
+  private radarCache: { value: RadarUser[]; expires: number } | null = null
 
   constructor(
     @InjectRepository(SubmissionAnalyses)
@@ -71,7 +105,7 @@ export class AnalysisService {
     private readonly reportsRepository: Repository<AnalysisReports>,
     @InjectQueue('analysis')
     private readonly queue: Queue<AnalysisJob>,
-  ) { }
+  ) {}
 
   async enqueue(submissionId: number) {
     try {
@@ -353,6 +387,135 @@ export class AnalysisService {
     const value = { summary, outcome, subset, trigger, rzp }
     this.statsCache = { value, expires: Date.now() + 10 * 60 * 1000 }
     return value
+  }
+
+  /** Per-user step averages of public DR solutions, for the profile radar. */
+  private async radarUsers(): Promise<RadarUser[]> {
+    if (this.radarCache && this.radarCache.expires > Date.now()) return this.radarCache.value
+    const joins = `FROM submission_analyses a
+      JOIN submissions s ON s.id = a.submission_id
+      JOIN competitions c ON c.id = s.competition_id
+      JOIN users u ON u.id = s.user_id`
+    const where = `WHERE c.type NOT IN (?) AND c.sub_type NOT IN (?) AND (c.status = ? OR c.type = ?)
+        AND s.moves > 0 AND s.moves < ? AND a.dr_moves IS NOT NULL`
+    const from = `${joins} ${where}`
+    // DR moves as written, before cancelling with the EO: the optimal from the EO state cannot cancel either.
+    const rawDr = `LEFT JOIN (
+        SELECT a2.submission_id id, SUM(j.moves) moves
+        FROM submission_analyses a2,
+          JSON_TABLE(a2.steps, '$[*]' COLUMNS (kind VARCHAR(8) PATH '$.kind', moves INT PATH '$.moves')) j
+        WHERE j.kind IN ('rzp', 'dr') GROUP BY a2.submission_id
+      ) r ON r.id = a.submission_id`
+    const drGap = 'r.moves - a.optimal_eo_dr'
+    const afterDrGap = `CASE WHEN a.outcome <> 'dr-merged'
+      THEN a.final_moves - a.dr_moves - COALESCE(a.optimal_dr_finish_free, a.optimal_dr_finish) END`
+    const params = [
+      STATS_EXCLUDED_TYPES,
+      STATS_EXCLUDED_SUB_TYPES,
+      CompetitionStatus.ENDED,
+      CompetitionType.PERSONAL_PRACTICE,
+      DNF,
+    ]
+    const [rows, triggerRows, totalRows]: Record<string, string | number | null>[][] = await Promise.all([
+      this.analysesRepository.query(
+        `SELECT s.user_id id, u.name name, u.wca_id wcaId, COUNT(*) count, AVG(s.moves) / 100 mean,
+            AVG(${drGap}) drGap, AVG(${afterDrGap}) afterDrGap,
+            AVG(a.eo_niss OR a.switch_stage IS NOT NULL) niss,
+            COUNT(${drGap}) drGapCount, COUNT(${afterDrGap}) afterDrGapCount,
+            COUNT(a.trigger_key) triggerCount
+          ${joins} ${rawDr} ${where} GROUP BY s.user_id`,
+        params,
+      ),
+      this.analysesRepository.query(
+        `SELECT id, COUNT(*) kinds, MAX(n) / SUM(n) topShare
+          FROM (SELECT s.user_id id, COUNT(*) n ${from} AND a.trigger_key IS NOT NULL
+            GROUP BY s.user_id, a.trigger_key) t
+          GROUP BY id`,
+        params,
+      ),
+      // All public submissions, analyzed or not.
+      this.analysesRepository.query(
+        `SELECT s.user_id id, AVG(s.moves = ?) value, COUNT(*) count,
+            AVG(CASE WHEN s.moves < ? THEN s.moves END) / 100 mean
+          FROM submissions s
+          JOIN competitions c ON c.id = s.competition_id
+          WHERE c.type NOT IN (?) AND c.sub_type NOT IN (?) AND (c.status = ? OR c.type = ?)
+            AND s.moves > 0 AND s.moves <> ?
+          GROUP BY s.user_id`,
+        [DNF, DNF, ...params.slice(0, 4), DNS],
+      ),
+    ])
+    const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v))
+    const triggers = new Map(
+      triggerRows.map(r => [Number(r.id), { kinds: Number(r.kinds), topShare: num(r.topShare) }]),
+    )
+    const totals = new Map(
+      totalRows.map(r => [Number(r.id), { dnf: num(r.value), count: Number(r.count), mean: num(r.mean) }]),
+    )
+    const value = rows.map(r => ({
+      id: Number(r.id),
+      name: String(r.name),
+      wcaId: String(r.wcaId ?? ''),
+      count: Number(r.count),
+      overallMean: totals.get(Number(r.id))?.mean ?? null,
+      values: {
+        mean: num(r.mean),
+        drGap: num(r.drGap),
+        afterDrGap: num(r.afterDrGap),
+        niss: num(r.niss),
+        trigger: triggers.get(Number(r.id))?.kinds ?? 0,
+        dnf: totals.get(Number(r.id))?.dnf ?? null,
+      },
+      samples: {
+        mean: Number(r.count),
+        drGap: Number(r.drGapCount),
+        afterDrGap: Number(r.afterDrGapCount),
+        niss: Number(r.count),
+        trigger: Number(r.triggerCount),
+        dnf: totals.get(Number(r.id))?.count ?? 0,
+      },
+      triggerTopShare: triggers.get(Number(r.id))?.topShare ?? null,
+    }))
+    this.radarCache = { value, expires: Date.now() + 10 * 60 * 1000 }
+    return value
+  }
+
+  /**
+   * Radar of the users with at least `RADAR_SHOW_COUNT` solutions and a mean within `maxMoves`, and the given
+   * user. Each axis scores the percentile among the pool: those of them with at least `RADAR_MIN_COUNT`
+   * solutions and samples on that axis.
+   */
+  async getRadar(maxMoves: number, userId?: number) {
+    const all = await this.radarUsers()
+    const eligible = (u: RadarUser) => u.overallMean !== null && u.overallMean <= maxMoves
+    const inPool = (u: RadarUser, axis: RadarAxis) =>
+      eligible(u) && u.count >= RADAR_MIN_COUNT && u.samples[axis] >= RADAR_MIN_COUNT && u.values[axis] !== null
+    const user = all.find(u => u.id === userId)
+    const shown = all.filter(u => u.count >= RADAR_SHOW_COUNT && eligible(u))
+    const users = user && !shown.includes(user) ? [...shown, user] : shown
+    const ranked = Object.fromEntries(
+      RADAR_AXES.map(axis => {
+        const sign = RADAR_HIGHER_BETTER.includes(axis) ? 1 : -1
+        const values = all.filter(u => inPool(u, axis)).map(u => sign * u.values[axis]!)
+        return [axis, { sign, values }]
+      }),
+    ) as Record<RadarAxis, { sign: number; values: number[] }>
+    const scored = users.map(u => ({
+      ...u,
+      scores: Object.fromEntries(
+        RADAR_AXES.map(axis => {
+          const { sign, values } = ranked[axis]
+          const v = u.values[axis]
+          if (v === null || u.count < RADAR_SHOW_COUNT || u.samples[axis] < RADAR_SHOW_COUNT || values.length < 2)
+            return [axis, null]
+          const self = inPool(u, axis) ? 1 : 0
+          const worse = values.filter(x => x < sign * v).length
+          const ties = values.filter(x => x === sign * v).length - self
+          return [axis, Math.round(((worse + ties / 2) / (values.length - self)) * 100)]
+        }),
+      ) as Record<RadarAxis, number | null>,
+    }))
+    return { maxMoves, minCount: RADAR_MIN_COUNT, showCount: RADAR_SHOW_COUNT, users: scored }
   }
 
   /** Analyses of the given submissions whose comments the user may see. */

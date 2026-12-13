@@ -11,9 +11,10 @@ import { AnalysisReportDto } from '@/dtos/analysis-report.dto'
 import { PaginationDto } from '@/dtos/pagination.dto'
 import { Users } from '@/entities/users.entity'
 
-import { AnalysisService } from './analysis.service'
+import { AnalysisService, RADAR_MAX_MOVES } from './analysis.service'
 
 const MAX_IDS = 200
+const RADAR_MOVES_RANGE = [16, 80]
 
 @Controller('analysis')
 export class AnalysisController {
@@ -22,6 +23,15 @@ export class AnalysisController {
   @Get('stats')
   getStats() {
     return this.analysisService.getStats()
+  }
+
+  @Get('radar')
+  getRadar(@Query('maxMoves') maxMoves?: string, @Query('userId') userId?: string) {
+    const max = Number(maxMoves)
+    return this.analysisService.getRadar(
+      Number.isInteger(max) && max >= RADAR_MOVES_RANGE[0] && max <= RADAR_MOVES_RANGE[1] ? max : RADAR_MAX_MOVES,
+      userId ? Number(userId) : undefined,
+    )
   }
 
   @Get('reports')

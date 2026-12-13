@@ -1738,3 +1738,71 @@ export function drmOf(cube: Cube): DRMInfo {
   }
   return { drm: `${corners}c${edges}e`, arm: `${armCorners}${armEdges}` }
 }
+
+// ---------------------------------------------------------------- DR pairs
+
+export interface DRPairs {
+  /** Pair corners beside bad edges: a long pair counts as two short pairs. */
+  short: number
+  /** Bad edge with pair corners on both sides. */
+  long: number
+  /** Good edge with pair corners on both sides. */
+  hollow: number
+}
+
+/**
+ * U/D-layer edges in the `drmOf` frame: the edge's U/D facelet, then the U/D-layer facelet and the facelet on
+ * the edge's side face of each corner beside it.
+ */
+const PAIR_EDGES = [
+  [1, 0, 47, 2, 45],
+  [5, 2, 20, 8, 18],
+  [7, 8, 38, 6, 36],
+  [3, 6, 29, 0, 27],
+  [10, 9, 42, 11, 44],
+  [14, 11, 24, 17, 26],
+  [16, 17, 51, 15, 53],
+  [12, 15, 33, 9, 35],
+]
+
+/**
+ * Pairs of a cube in the frame of `skeletonCube` (DR axis UD, EO axis FB). A pair corner sits beside a U/D-layer
+ * edge with its U/D sticker on neither the U/D face nor the edge's side face, e.g. URF and UR after `R B2`.
+ */
+export function drPairsOf(cube: Cube): DRPairs {
+  const f = cube.toFaceletString()
+  const isUD = (i: number) => f[i] === 'U' || f[i] === 'D'
+  const pairs: DRPairs = { short: 0, long: 0, hollow: 0 }
+  for (const [edge, ud1, side1, ud2, side2] of PAIR_EDGES) {
+    const corners = Number(!isUD(ud1) && !isUD(side1)) + Number(!isUD(ud2) && !isUD(side2))
+    if (!isUD(edge)) {
+      pairs.short += corners
+      if (corners === 2)
+        pairs.long++
+    }
+    else if (corners === 2) {
+      pairs.hollow++
+    }
+  }
+  return pairs
+}
+
+/** Both bad E-slice edges on an F/B face, both on an R/L face, or diagonal. */
+export type ESliceLayout = 'fb' | 'rl' | 'x'
+
+/** Facelets of the E-slice positions FR, FL, BR, BL in the `drmOf` frame. */
+const E_SLICE_FACELETS = [[41, 21], [39, 32], [48, 23], [50, 30]]
+
+/** Layout of the bad edges in the E slice of a cube in the `drmOf` frame, when exactly two are bad. */
+export function eSliceLayoutOf(cube: Cube): ESliceLayout | null {
+  const f = cube.toFaceletString()
+  const bad = E_SLICE_FACELETS
+    .map(([a, b], pos) => (/[UD]/.test(f[a] + f[b]) ? pos : -1))
+    .filter(pos => pos >= 0)
+  if (bad.length !== 2)
+    return null
+  const [a, b] = bad
+  if ((a >> 1) === (b >> 1))
+    return 'fb'
+  return (a & 1) === (b & 1) ? 'rl' : 'x'
+}

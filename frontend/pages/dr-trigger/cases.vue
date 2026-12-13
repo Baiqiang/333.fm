@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { drCoordinate } from '@333fm/utils'
+import { Algorithm, Cube } from 'insertionfinder'
+
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -13,6 +16,10 @@ interface TriggerCase {
   rzp: string
   arm: string
   pairs: number
+  shortPairs: number | null
+  longPairs: number | null
+  hollowPairs: number | null
+  sliceLayout: SliceLayout | null
   tetrad: string | null
   corners: string | null
   optimalMoves: number
@@ -20,6 +27,9 @@ interface TriggerCase {
   symmetryGroup: string | null
   symmetryGroupSize?: number
 }
+
+type SliceLayout = 'fb' | 'rl' | 'x'
+type PairKind = 'short' | 'long' | 'hollow'
 
 interface CasesResponse {
   items: TriggerCase[]
@@ -33,6 +43,32 @@ const rzpM = ref(route.query.rzpe ? String(route.query.rzpe) : '')
 const armN = ref(route.query.armc ? String(route.query.armc) : '')
 const armM = ref(route.query.arme ? String(route.query.arme) : '')
 const eo = ref(route.query.eo ? String(route.query.eo) : '')
+const tetrad = ref(route.query.tetrad ? String(route.query.tetrad) : '')
+const corners = ref(route.query.corners ? String(route.query.corners) : '')
+const solution = ref(route.query.alg ? String(route.query.alg) : '')
+const solutionInput = ref(solution.value)
+const PAIR_KINDS: PairKind[] = ['short', 'long', 'hollow']
+const PAIR_OPTIONS: Record<PairKind, string[]> = {
+  short: ['1+', '0', '1', '2', '3', '4', '5', '6', '7', '8'],
+  long: ['1+', '0', '1', '2', '3', '4'],
+  hollow: ['1+', '0', '1', '2', '3', '4'],
+}
+const SLICE_LAYOUTS: SliceLayout[] = ['fb', 'rl', 'x']
+// Query value `2` or `1+`, prefixed with `!` to exclude the match.
+const pairFilters = reactive(Object.fromEntries(PAIR_KINDS.map((kind) => {
+  const value = route.query[kind] ? String(route.query[kind]) : ''
+  return [kind, { value: value.replace(/^!/, ''), exclude: value.startsWith('!') }]
+})) as Record<PairKind, { value: string, exclude: boolean }>)
+const sliceLayout = ref(route.query.slice ? String(route.query.slice) : '')
+
+function pairParam(kind: PairKind) {
+  const { value, exclude } = pairFilters[kind]
+  return value ? `${exclude ? '!' : ''}${value}` : ''
+}
+
+function pairCount(c: TriggerCase, kind: PairKind) {
+  return c[`${kind}Pairs`] ?? 0
+}
 const page = ref(route.query.page ? Number(route.query.page) : 1)
 const meta = ref<PaginationMeta>({
   totalItems: 0,
@@ -81,12 +117,73 @@ const armOptions = computed(() => {
   }
 })
 
+const TETRADS = ['a', 'b', 'c', 'd']
+const TETRAD_A_CORNERS = ['allU', 'allR', 'allF', 'colU', 'colR', 'colF']
+
+const showShapeFilter = computed(() => rzpN.value === '4')
+
+watch(rzpN, (n) => {
+  if (n !== '4') {
+    tetrad.value = ''
+    corners.value = ''
+  }
+})
+
+watch(tetrad, (v) => {
+  if (v !== 'a')
+    corners.value = ''
+})
+
+// The layout only exists with exactly 2 bad E-slice edges, i.e. 4e.
+const showSliceFilter = computed(() => !rzpM.value || rzpM.value === '4')
+
+watch(rzpM, (m) => {
+  if (m && m !== '4')
+    sliceLayout.value = ''
+})
+
+watchDebounced(solutionInput, (v) => {
+  solution.value = v.trim()
+}, { debounce: 500 })
+
+// The case is the inverse of a solution to UD DR, which requires FB EO.
+const solutionCase = computed<{ coord?: number, error?: 'invalid' | 'eo' } | null>(() => {
+  const s = replaceQuote(solution.value)
+  if (!s)
+    return null
+  if (s.includes('NISS') || s.includes('('))
+    return { error: 'invalid' }
+  try {
+    const cube = new Cube()
+    cube.twist(new Algorithm(s))
+    cube.inverse()
+    if (!cube.getEdgeOrientationStatus().includes('FB'))
+      return { error: 'eo' }
+    return { coord: drCoordinate(cube) }
+  }
+  catch {
+    return { error: 'invalid' }
+  }
+})
+
 const queryString = computed(() => {
   const params = new URLSearchParams()
   if (!merged.value)
     params.set('merged', 'false')
   if (moves.value > 0)
     params.set('moves', String(moves.value))
+  if (solutionCase.value?.coord !== undefined)
+    params.set('coord', String(solutionCase.value.coord))
+  if (tetrad.value)
+    params.set('tetrad', tetrad.value)
+  if (corners.value)
+    params.set('corners', corners.value)
+  for (const kind of PAIR_KINDS) {
+    if (pairParam(kind))
+      params.set(kind, pairParam(kind))
+  }
+  if (sliceLayout.value)
+    params.set('slice', sliceLayout.value)
   if (rzpN.value)
     params.set('rzpc', rzpN.value)
   if (rzpM.value)
@@ -126,6 +223,18 @@ function buildQuery() {
     query.arme = armM.value
   if (eo.value)
     query.eo = eo.value
+  if (tetrad.value)
+    query.tetrad = tetrad.value
+  if (corners.value)
+    query.corners = corners.value
+  for (const kind of PAIR_KINDS) {
+    if (pairParam(kind))
+      query[kind] = pairParam(kind)
+  }
+  if (sliceLayout.value)
+    query.slice = sliceLayout.value
+  if (solution.value)
+    query.alg = solution.value
   if (page.value > 1)
     query.page = String(page.value)
   return query
@@ -135,7 +244,7 @@ function updateUrl() {
   router.replace({ path: '/dr-trigger/cases', query: buildQuery() })
 }
 
-watch([merged, moves, rzpN, rzpM, armN, armM, eo], () => {
+watch([merged, moves, rzpN, rzpM, armN, armM, eo, tetrad, corners, solution, sliceLayout, () => PAIR_KINDS.map(pairParam).join()], () => {
   page.value = 1
   updateUrl()
 })
@@ -292,12 +401,36 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
   <div class="container mx-auto px-4 py-6 max-w-5xl">
     <BackTo to="/dr-trigger" :label="$t('drTrigger.title')" />
 
-    <h1 class="text-2xl font-bold font-poppins mb-4">
-      {{ $t('drTrigger.cases.title') }}
-    </h1>
+    <div class="clear-both flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 mb-4">
+      <h1 class="text-2xl font-bold font-poppins">
+        {{ $t('drTrigger.cases.title') }}
+      </h1>
+      <NuxtLink to="/tools/dr-case-lengths" class="bg-indigo-500 text-white px-3 py-1.5 text-sm shadow-md hover:bg-indigo-600 hover:-translate-y-0.5 transition-all duration-200 flex items-center gap-1 self-start sm:self-auto">
+        <Icon name="mdi:table-large" />
+        {{ $t('tools.drCaseLengths.title') }}
+      </NuxtLink>
+    </div>
 
     <!-- Compact filters -->
     <div class="bg-white shadow-md p-3 mb-4">
+      <div class="mb-2">
+        <label class="font-bold text-xs md:text-sm text-gray-500 block mb-0.5">{{ $t('drTrigger.cases.solutionSearch') }}</label>
+        <div class="flex items-center gap-1">
+          <input
+            v-model="solutionInput"
+            type="text"
+            :placeholder="$t('drTrigger.cases.solutionPlaceholder')"
+            class="flex-1 min-w-0 font-mono text-xs md:text-sm p-1 border border-gray-300 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200/50"
+            @keydown.enter="solution = solutionInput.trim()"
+          >
+          <button v-if="solutionInput" class="text-gray-400 hover:text-red-500 transition-colors" @click="solutionInput = ''; solution = ''">
+            <Icon name="mdi:close" class="text-sm" />
+          </button>
+        </div>
+        <div v-if="solutionCase?.error" class="text-xs md:text-sm text-red-500 mt-0.5">
+          {{ $t(solutionCase.error === 'eo' ? 'drTrigger.cases.solutionBadEo' : 'drTrigger.cases.solutionInvalid') }}
+        </div>
+      </div>
       <div class="flex flex-wrap items-end gap-x-4 gap-y-2">
         <!-- Moves -->
         <div>
@@ -371,6 +504,65 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
           </div>
         </div>
 
+        <!-- 4c corner shape -->
+        <div v-if="showShapeFilter">
+          <label class="font-bold text-xs md:text-sm text-gray-500 block mb-0.5">{{ $t('drTrigger.cases.cornerShape') }}</label>
+          <div class="flex items-center gap-1">
+            <select v-model="tetrad" class="w-16 font-mono text-xs md:text-sm p-1 border border-gray-300 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200/50">
+              <option value="">
+                {{ $t('drTrigger.cases.allMoves') }}
+              </option>
+              <option v-for="s in TETRADS" :key="s" :value="s">
+                {{ s }}
+              </option>
+            </select>
+            <select v-if="tetrad === 'a'" v-model="corners" class="w-20 font-mono text-xs md:text-sm p-1 border border-gray-300 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200/50">
+              <option value="">
+                {{ $t('drTrigger.cases.allMoves') }}
+              </option>
+              <option v-for="c in TETRAD_A_CORNERS" :key="c" :value="c">
+                {{ c }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Pairs -->
+        <div v-for="kind in PAIR_KINDS" :key="kind">
+          <label class="font-bold text-xs md:text-sm text-gray-500 block mb-0.5">{{ $t(`drTrigger.cases.pairKinds.${kind}`) }}</label>
+          <div class="flex items-center gap-1">
+            <select v-model="pairFilters[kind].value" class="w-16 font-mono text-xs md:text-sm p-1 border border-gray-300 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200/50">
+              <option value="">
+                {{ $t('drTrigger.cases.allMoves') }}
+              </option>
+              <option v-for="o in PAIR_OPTIONS[kind]" :key="o" :value="o">
+                {{ o === '1+' ? '≥1' : o }}
+              </option>
+            </select>
+            <button
+              v-if="pairFilters[kind].value"
+              class="text-xs md:text-sm px-1.5 py-1 border transition-colors"
+              :class="pairFilters[kind].exclude ? 'bg-red-500 text-white border-red-500' : 'border-gray-300 text-gray-500 hover:bg-gray-50'"
+              @click="pairFilters[kind].exclude = !pairFilters[kind].exclude"
+            >
+              {{ $t('drTrigger.cases.exclude') }}
+            </button>
+          </div>
+        </div>
+
+        <!-- E-slice layout -->
+        <div v-if="showSliceFilter">
+          <label class="font-bold text-xs md:text-sm text-gray-500 block mb-0.5">{{ $t('drTrigger.cases.sliceLayout') }}</label>
+          <select v-model="sliceLayout" class="w-16 font-mono text-xs md:text-sm p-1 border border-gray-300 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200/50">
+            <option value="">
+              {{ $t('drTrigger.cases.allMoves') }}
+            </option>
+            <option v-for="s in SLICE_LAYOUTS" :key="s" :value="s">
+              {{ $t(`drTrigger.cases.sliceLayouts.${s}`) }}
+            </option>
+          </select>
+        </div>
+
         <!-- EO -->
         <div>
           <label class="font-bold text-xs md:text-sm text-gray-500 block mb-0.5">{{ $t('drTrigger.cases.eoBreaking') }}</label>
@@ -410,7 +602,10 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
     </div>
 
     <!-- Grid -->
-    <div v-if="casesData && casesData.items.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+    <div v-if="solutionCase?.error" class="text-gray-400 text-sm py-8 text-center">
+      {{ $t('drTrigger.cases.noResults') }}
+    </div>
+    <div v-else-if="casesData && casesData.items.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
       <div
         v-for="c in casesData.items"
         :key="c.id"
@@ -428,8 +623,13 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
               <span class="text-[10px] md:text-xs text-gray-400 font-mono">{{ formatArm(c.arm) }}</span>
             </span>
           </div>
-          <div class="text-[10px] md:text-xs text-gray-400 mt-0.5">
-            {{ $t('drTrigger.cases.moves') }}: <span class="font-mono font-semibold text-gray-600">{{ c.optimalMoves / 100 }}</span>
+          <div class="flex items-center justify-between text-[10px] md:text-xs text-gray-400 mt-0.5">
+            <span>{{ $t('drTrigger.cases.moves') }}: <span class="font-mono font-semibold text-gray-600">{{ c.optimalMoves / 100 }}</span></span>
+            <span class="font-mono">
+              <template v-for="kind in PAIR_KINDS" :key="kind">
+                <span v-if="pairCount(c, kind)" class="ml-1">{{ $t(`drTrigger.cases.pairAbbr.${kind}`) }}{{ pairCount(c, kind) }}</span>
+              </template>
+            </span>
           </div>
           <div v-if="c.solutions.length > 0" class="font-mono text-xs md:text-sm mt-1 truncate">
             {{ c.solutions[0].solution }}
@@ -442,7 +642,11 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
       {{ $t('drTrigger.cases.noResults') }}
     </div>
 
-    <Pagination :meta="meta" @update="onPageUpdate" />
+    <Pagination v-if="!solutionCase?.error" :meta="meta" @update="onPageUpdate" />
+
+    <p class="mt-4 text-xs text-gray-500">
+      {{ $t('drTrigger.cases.sliceLayoutNote') }}
+    </p>
 
     <!-- Modal overlay: always mounted, visibility controlled by CSS -->
     <div
@@ -475,7 +679,8 @@ function optimalSolutions(solutions: DRTriggerSolution[]) {
               <span class="font-mono">RZP: <span class="font-semibold text-indigo-600">{{ modalCase.rzp }}</span></span>
               <span class="font-mono">{{ formatArm(modalCase.arm) }}</span>
               <span class="text-gray-500">{{ $t('drTrigger.cases.optimalMoves') }}: <span class="font-mono font-bold text-indigo-600">{{ modalCase.optimalMoves / 100 }}</span></span>
-              <span class="text-gray-500">{{ $t('drTrigger.cases.pairs') }}: <span class="font-mono">{{ modalCase.pairs }}</span></span>
+              <span v-for="kind in PAIR_KINDS" :key="kind" class="text-gray-500">{{ $t(`drTrigger.cases.pairKinds.${kind}`) }}: <span class="font-mono">{{ pairCount(modalCase, kind) }}</span></span>
+              <span v-if="modalCase.sliceLayout" class="text-gray-500">{{ $t('drTrigger.cases.sliceLayout') }}: <span class="font-mono">{{ $t(`drTrigger.cases.sliceLayouts.${modalCase.sliceLayout}`) }}</span></span>
               <span v-if="modalCase.tetrad" class="text-gray-500">Tetrad: <span class="font-mono">{{ modalCase.tetrad }}</span></span>
               <span v-if="modalCase.corners" class="text-gray-500">Corners: <span class="font-mono">{{ modalCase.corners }}</span></span>
             </div>

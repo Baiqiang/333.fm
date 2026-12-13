@@ -1,4 +1,4 @@
-import { drCoordinate } from '@333fm/utils'
+import { drCoordinate, drPairsOf, eSliceLayoutOf } from '@333fm/utils'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { createHash } from 'crypto'
@@ -156,6 +156,52 @@ export class DRTriggerCommandService {
       'SELECT COUNT(DISTINCT coord) distinctCoords FROM dr_triggers',
     )
     this.logger.log(`Done. Updated ${updated}, without solution ${failed}, distinct coordinates ${distinctCoords}`)
+  }
+
+  /** Fill the pair counts and E-slice layout from the inverse of each case's first solution. */
+  async backfillPairs() {
+    const batchSize = 5000
+    let lastId = 0
+    let updated = 0
+    for (;;) {
+      const rows: { id: number; solutions: DRTriggerSolution[] | string }[] = await this.triggersRepository.query(
+        'SELECT id, solutions FROM dr_triggers WHERE id > ? ORDER BY id LIMIT ?',
+        [lastId, batchSize],
+      )
+      if (!rows.length) break
+      lastId = rows[rows.length - 1].id
+      const byShape = new Map<string, number[]>()
+      for (const row of rows) {
+        const solutions = typeof row.solutions === 'string' ? JSON.parse(row.solutions) : row.solutions
+        if (!solutions[0]?.solution) continue
+        const key = JSON.stringify(this.caseShape(solutions[0].solution))
+        if (!byShape.has(key)) byShape.set(key, [])
+        byShape.get(key)!.push(row.id)
+      }
+      for (const [key, ids] of byShape) {
+        await this.triggersRepository.update(ids, JSON.parse(key))
+        updated += ids.length
+      }
+      this.logger.log(`Updated ${updated} (last id ${lastId})`)
+    }
+    const stats = await this.triggersRepository.query(
+      `SELECT short_pairs s, long_pairs l, hollow_pairs h, COUNT(*) n, SUM(pairs <> short_pairs) mismatched
+       FROM dr_triggers GROUP BY s, l, h ORDER BY s, l, h`,
+    )
+    console.table(stats)
+  }
+
+  private caseShape(solution: string): Pick<DRTriggers, 'shortPairs' | 'longPairs' | 'hollowPairs' | 'sliceLayout'> {
+    const cube = new Cube()
+    cube.twist(new Algorithm(solution))
+    cube.inverse()
+    const pairs = drPairsOf(cube)
+    return {
+      shortPairs: pairs.short,
+      longPairs: pairs.long,
+      hollowPairs: pairs.hollow,
+      sliceLayout: eSliceLayoutOf(cube),
+    }
   }
 
   async reset() {
@@ -586,6 +632,7 @@ export class DRTriggerCommandService {
       const optSols = solutions.filter(s => this.getSolutionMoveCount(s.solution) === minLen)
       trigger.eoBreaking = optSols.some(s => s.eoBreaking)
       trigger.eoBreakingOnly = optSols.every(s => s.eoBreaking)
+      Object.assign(trigger, this.caseShape(solutions[0].solution))
       cases.push(trigger)
     }
 

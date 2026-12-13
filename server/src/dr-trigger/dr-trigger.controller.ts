@@ -91,12 +91,26 @@ export class DRTriggerController {
     @Query('armc') armc?: string,
     @Query('arme') arme?: string,
     @Query('eo') eo?: string,
+    @Query('coord') coord?: string,
+    @Query('tetrad') tetrad?: string,
+    @Query('corners') corners?: string,
+    @Query('short') short?: string,
+    @Query('long') long?: string,
+    @Query('hollow') hollow?: string,
+    @Query('slice') slice?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page?: number,
     @Query('merged') merged?: string,
   ) {
     const m = moves !== undefined ? Number.parseInt(moves) : undefined
+    const c = coord !== undefined ? Number.parseInt(coord) : undefined
     const isMerged = merged !== 'false'
-    return this.drTriggerService.getCases(m, { rzpc, rzpe, armc, arme, eo }, page, 50, isMerged)
+    return this.drTriggerService.getCases(
+      m,
+      { rzpc, rzpe, armc, arme, eo, coord: c, tetrad, corners, short, long, hollow, slice },
+      page,
+      50,
+      isMerged,
+    )
   }
 
   @Get('case/:id')
@@ -114,6 +128,13 @@ export class DRTriggerController {
   @CacheTTL(3600000)
   async distinctMoves() {
     return this.drTriggerService.getDistinctMoves()
+  }
+
+  @Get('stats')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTTL(3600000)
+  async stats() {
+    return this.drTriggerService.getStats()
   }
 
   @Get('distinct-arms')

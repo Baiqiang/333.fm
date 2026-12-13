@@ -130,8 +130,9 @@ export default defineNuxtConfig({
   },
 
   echarts: {
-    charts: ['LineChart', 'BarChart', 'ScatterChart', 'HeatmapChart'],
+    charts: ['LineChart', 'BarChart', 'ScatterChart', 'HeatmapChart', 'RadarChart'],
     components: [
+      'RadarComponent',
       'CalendarComponent',
       'VisualMapComponent',
       'GridComponent',

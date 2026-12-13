@@ -156,7 +156,11 @@ export function solveEODR(cube: Cube): EODRSolution | null {
   const inverse = cube.clone()
   inverse.inverse()
   const linear = walk(t, cube)
-  let best: EODRSolution = { length: linear.length, normal: linear, inverse: [] }
+  const linearInverse = walk(t, inverse)
+  let best: EODRSolution =
+    linearInverse.length < linear.length
+      ? { length: linearInverse.length, normal: [], inverse: linearInverse }
+      : { length: linear.length, normal: linear, inverse: [] }
   // In any solution the shorter side has at most half the moves: enumerate it, finish the other by table.
   for (const [start, side] of [
     [cube, 'normal'],

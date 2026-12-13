@@ -314,7 +314,20 @@ export class DRTriggerService {
 
   async getCases(
     moves?: number,
-    filters?: { rzpc?: string; rzpe?: string; armc?: string; arme?: string; eo?: string },
+    filters?: {
+      rzpc?: string
+      rzpe?: string
+      armc?: string
+      arme?: string
+      eo?: string
+      coord?: number
+      tetrad?: string
+      corners?: string
+      short?: string
+      long?: string
+      hollow?: string
+      slice?: string
+    },
     page = 1,
     limit = 50,
     merged = true,
@@ -361,6 +374,32 @@ export class DRTriggerService {
       qb.andWhere('t.eoBreaking = :eo', { eo: true })
     } else if (filters?.eo === 'only') {
       qb.andWhere('t.eoBreakingOnly = :eo', { eo: true })
+    }
+    if (filters?.coord !== undefined && Number.isInteger(filters.coord)) {
+      if (merged) {
+        // the matching case may not be its group's representative
+        qb.andWhere('t.symmetryGroup IN (SELECT s.symmetry_group FROM dr_triggers s WHERE s.coord = :coord)', {
+          coord: filters.coord,
+        })
+      } else {
+        qb.andWhere('t.coord = :coord', { coord: filters.coord })
+      }
+    }
+    if (filters?.tetrad) {
+      qb.andWhere('t.tetrad = :tetrad', { tetrad: filters.tetrad })
+    }
+    if (filters?.corners) {
+      qb.andWhere('t.corners = :corners', { corners: filters.corners })
+    }
+    for (const column of ['short', 'long', 'hollow'] as const) {
+      // `2` exactly two, `1+` at least one, `!` excludes the match
+      const m = /^(!)?(\d)(\+)?$/.exec(filters?.[column] ?? '')
+      if (!m) continue
+      const condition = `t.${column}Pairs ${m[3] ? '>=' : '='} :${column}Pairs`
+      qb.andWhere(m[1] ? `NOT (${condition})` : condition, { [`${column}Pairs`]: Number(m[2]) })
+    }
+    if (filters?.slice && ['fb', 'rl', 'x'].includes(filters.slice)) {
+      qb.andWhere('t.sliceLayout = :slice', { slice: filters.slice })
     }
 
     const [items, total] = await qb
@@ -422,6 +461,15 @@ export class DRTriggerService {
       .orderBy('t.optimalMoves', 'ASC')
       .getRawMany()
     return results.map(r => Number(r.optimalMoves) / 100)
+  }
+
+  /** Case counts as `[rzp, arm, shortPairs, longPairs, hollowPairs, sliceLayout, optimalMoves, count]`. */
+  async getStats() {
+    const rows: Record<string, string | number | null>[] = await this.triggersRepository.query(
+      `SELECT rzp, arm, short_pairs s, long_pairs l, hollow_pairs h, slice_layout x, optimal_moves DIV 100 m, COUNT(*) n
+       FROM dr_triggers GROUP BY rzp, arm, s, l, h, x, m`,
+    )
+    return rows.map(r => [r.rzp, r.arm, Number(r.s), Number(r.l), Number(r.h), r.x, Number(r.m), Number(r.n)])
   }
 
   async getDistinctArms() {

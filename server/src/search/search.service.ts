@@ -162,7 +162,8 @@ export class SearchService {
       (() => {
         const qb = this.submissionBaseQuery()
         this.applyLikeTerms(qb, terms, ['s.solution', 's.comment'])
-        return qb.orderBy('s.created_at', 'DESC').addOrderBy('s.id', 'DESC').take(limit).getMany()
+        // take() with joins needs property paths, not column names, in orderBy.
+        return qb.orderBy('s.createdAt', 'DESC').addOrderBy('s.id', 'DESC').take(limit).getMany()
       })(),
 
       (() => {

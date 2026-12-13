@@ -37,9 +37,12 @@ export class DRTriggerCommand extends CommandRunner {
       case 'coord':
         await this.service.backfillCoordinates()
         break
+      case 'pairs':
+        await this.service.backfillPairs()
+        break
       default:
         this.logger.warn(
-          'Usage: npm run cmd -- dr-trigger seed|symmetry [maxMoves]|count-table|reset|fix-eo|compute-symmetry|update-representatives|coord',
+          'Usage: npm run cmd -- dr-trigger seed|symmetry [maxMoves]|count-table|reset|fix-eo|compute-symmetry|update-representatives|coord|pairs',
         )
         break
     }

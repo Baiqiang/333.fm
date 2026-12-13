@@ -26,7 +26,8 @@ async function fetchData() {
 
 <template>
   <div>
-    <ProfileSolutionStats :user="user" class="mt-4" />
+    <ProfileRadar :user="user" class="mt-4" />
+    <ProfileSolutionStats :user="user" />
     <Submissions :submissions="submissions" :user="user" />
     <Pagination :meta="meta" />
   </div>

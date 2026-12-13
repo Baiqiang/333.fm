@@ -33,6 +33,20 @@ export class DRTriggers {
   @Column({ default: 0 })
   pairs: number
 
+  /** `drPairsOf` of the case state; a long pair also counts as two short pairs, so `shortPairs` equals `pairs`. */
+  @Column({ type: 'tinyint', nullable: true, default: null })
+  shortPairs: number | null
+
+  @Column({ type: 'tinyint', nullable: true, default: null })
+  longPairs: number | null
+
+  @Column({ type: 'tinyint', nullable: true, default: null })
+  hollowPairs: number | null
+
+  /** `eSliceLayoutOf` of the case state: `fb`, `rl` or `x`, null unless 2 E-slice edges are bad. */
+  @Column({ length: 2, nullable: true, default: null })
+  sliceLayout: string | null
+
   @Column({ length: 50, nullable: true, default: null })
   tetrad: string | null
 
