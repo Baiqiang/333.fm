@@ -164,7 +164,11 @@ export class StatsService {
 
   /** 每周全场最佳：按提交时间所在周，该周内步数最短的一条（排除 CHAIN、ENDLESS 和当前周） */
   async getWeeklyBestSingles() {
-    const rows = await this.submissionsBefore(undefined, [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS])
+    const rows = await this.submissionsBefore(undefined, [
+      CompetitionType.FMC_CHAIN,
+      CompetitionType.ENDLESS,
+      CompetitionType.FUN_CHALLENGE,
+    ])
       .select('s.id', 'id')
       .addSelect('s.moves', 'moves')
       .addSelect('s.created_at', 'createdAt')

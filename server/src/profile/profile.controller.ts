@@ -1,8 +1,18 @@
-import { BadRequestException, Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common'
+import {
+  BadRequestException,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiQuery } from '@nestjs/swagger'
 
 import { CurrentUser } from '@/auth/decorators/current-user.decorator'
 import { JwtAuthGuard } from '@/auth/guards/jwt.guard'
+import { JwtRequiredGuard } from '@/auth/guards/jwt-required.guard'
 import { PaginationDto } from '@/dtos/pagination.dto'
 import { CompetitionType } from '@/entities/competitions.entity'
 import { Users } from '@/entities/users.entity'
@@ -110,6 +120,19 @@ export class ProfileController {
       throw new NotFoundException()
     }
     return this.profileService.getUserEndlessSubmissions(user, currentUser, challenge)
+  }
+
+  @Get(':id/move-stats')
+  @UseGuards(JwtRequiredGuard)
+  async moveStats(@Param('id') id: string, @CurrentUser() currentUser: Users) {
+    const user = await this.userService.findOne(id)
+    if (!user) {
+      throw new NotFoundException()
+    }
+    if (user.id !== currentUser.id) {
+      throw new ForbiddenException()
+    }
+    return this.profileService.getUserMoveStats(user)
   }
 
   @Get(':id/joined-endless')

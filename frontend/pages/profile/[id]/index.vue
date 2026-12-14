@@ -2,6 +2,7 @@
 const route = useRoute()
 const bus = useEventBus('submission')
 const user = inject(SYMBOL_USER)!
+const currentUser = useUser()
 const submissions: Ref<Submission[]> = ref([])
 const meta = usePaginationMeta()
 bus.on(fetchData)
@@ -28,6 +29,7 @@ async function fetchData() {
   <div>
     <ProfileRadar :user="user" class="mt-4" />
     <ProfileSolutionStats :user="user" />
+    <ProfileMoveTrend v-if="currentUser.id === user.id" :user="user" />
     <Submissions :submissions="submissions" :user="user" />
     <Pagination :meta="meta" />
   </div>

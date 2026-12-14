@@ -1004,6 +1004,47 @@ function implicitReplacements(text: string): string[] {
   return out
 }
 
+/** `remove normal`, `删除逆序`: the moves written so far on one side are dropped, later lines continue without them. */
+const SIDE_REMOVAL = /^\s*(?:(?:remove|delete|drop|scrap|discard|undo|cancel)\s+(?:the\s+|all\s+)?(normal|regular|inverse|inv)(?:\s+(?:moves?|side|part|scramble))?|(?:删除|删掉|去掉|去除|移除|丢掉|不要)(?:所有|全部)?(正序|正向|正面|逆序|逆向|反向)(?:部分)?)\s*[.!。！]?\s*$/i
+
+/**
+ * Readings applying a side removal: the block above loses its moves on that side (lines left without moves are
+ * dropped; from the first line that lost moves, the stages labeled no longer hold) and is joined to the lines after
+ * the directive.
+ */
+function sideRemovals(text: string): string[] {
+  const rows = text.split('\n')
+  const out: string[] = []
+  rows.forEach((row, i) => {
+    const m = SIDE_REMOVAL.exec(row)
+    if (!m)
+      return
+    const inverse = /^(?:inv|inverse|逆序|逆向|反向)$/i.test(m[1] ?? m[2])
+    let start = i
+    while (start > 0 && !rows[start - 1].trim()) start--
+    const end = start
+    while (start > 0 && rows[start - 1].trim()) start--
+    let next = i + 1
+    while (next < rows.length && !rows[next].trim()) next++
+    const kept: string[] = []
+    let changed = false
+    for (const r of rows.slice(start, end)) {
+      const [movePart, label] = splitLabel(r)
+      if (!/^[^()]*(?:\([^()]*\)[^()]*)*$/.test(movePart))
+        return
+      const groups = movePart.match(/\([^()]*\)/g) ?? []
+      const outside = movePart.replace(/\([^()]*\)/g, ' ')
+      const left = inverse ? outside : groups.join(' ')
+      const removed = inverse ? groups.join(' ') : outside
+      changed ||= /[URFDLB]/.test(removed.replace(COUNTS, ' '))
+      if (/[URFDLB]/.test(left))
+        kept.push(changed || !label.trim() ? left.trim() : `${left.trim()} //${label}`)
+    }
+    out.push([...rows.slice(0, start), ...kept, ...rows.slice(next)].join('\n'))
+  })
+  return out
+}
+
 /**
  * Line groups of the comment as written, with `[]->` replacements applied in place and as a branch. Each is
  * split at blank lines and merged across them. Earlier candidates win ties, so the text as written comes first.
@@ -1014,11 +1055,14 @@ function candidateGroups(comment: string, defined = false): CandidateGroup[] {
   const text = defined ? applyDefinitions(written) : written
   if (defined && text === written)
     return []
-  const readings = [{ text, replacements: [] as SkeletonReplacement[] }]
-  if (REPLACEMENT.test(text))
-    readings.push(applyReplacements(text, 'late'), applyReplacements(text), applyReplacements(text, 'branch'))
-  for (const implicit of implicitReplacements(text))
-    readings.push(applyReplacements(implicit))
+  const readings: { text: string, replacements: SkeletonReplacement[] }[] = []
+  for (const base of [text, ...sideRemovals(text)]) {
+    readings.push({ text: base, replacements: [] })
+    if (REPLACEMENT.test(base))
+      readings.push(applyReplacements(base, 'late'), applyReplacements(base), applyReplacements(base, 'branch'))
+    for (const implicit of implicitReplacements(base))
+      readings.push(applyReplacements(implicit))
+  }
   const seen = new Set<string>()
   const out: CandidateGroup[] = []
   for (const acrossBlankLines of [false, true]) {

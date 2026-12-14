@@ -1,17 +1,20 @@
 import type { User } from './user'
 import {
   aoN,
+  aoNWithDNF,
   DNF,
   DNS,
   formatResult,
   funChallengeMetric,
   isFunChallengeSubType,
+  moNWithDNF,
   type MoveMetric,
   competitionPath as sharedCompetitionPath,
   submissionLink as sharedSubmissionLink,
+  totalMeanWithDNF,
 } from '@333fm/utils'
 
-export { aoN, DNF, DNS, formatResult }
+export { aoN, aoNWithDNF, DNF, DNS, formatResult, moNWithDNF, totalMeanWithDNF }
 
 export interface Time {
   createdAt: string

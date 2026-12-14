@@ -25,43 +25,6 @@ interface PersonalResult {
   unlimited: boolean
 }
 
-function sortResultsForAverage(results: number[]) {
-  return results.slice().sort((a, b) => {
-    if (a === DNF)
-      return b === DNF ? 0 : 1
-    if (b === DNF)
-      return -1
-    return a - b
-  })
-}
-
-function trimmedAverage(results: number[], requiredCount: number, trimCount: number) {
-  if (results.length < requiredCount || results.length <= trimCount * 2)
-    return Number.NaN
-  const trimmed = sortResultsForAverage(results).slice(trimCount, results.length - trimCount)
-  if (!trimmed.length || trimmed.includes(DNF))
-    return DNF
-  return Number((trimmed.reduce((sum, result) => sum + result, 0) / trimmed.length).toFixed(2))
-}
-
-function moN(results: number[], n: number) {
-  if (results.length < n)
-    return Number.NaN
-  const current = results.slice(-n)
-  if (current.includes(DNF))
-    return DNF
-  return Number((current.reduce((sum, result) => sum + result, 0) / current.length).toFixed(2))
-}
-
-function aoNWithDNF(results: number[], n: number) {
-  return trimmedAverage(results.slice(-n), n, 1)
-}
-
-function totalMean(results: number[]) {
-  const trimCount = Math.ceil(results.length * 0.05)
-  return trimmedAverage(results, 1, trimCount)
-}
-
 function isFiniteResult(value: number) {
   return !Number.isNaN(value) && value !== Number.POSITIVE_INFINITY && value !== Number.NEGATIVE_INFINITY
 }
@@ -125,10 +88,10 @@ const stats = computed<{
     moves.push(submission.moves)
     if (submission.moves !== DNF)
       validMoves.push(submission.moves)
-    const mo3 = moN(moves, 3)
+    const mo3 = moNWithDNF(moves, 3)
     const ao5 = aoNWithDNF(moves, 5)
     const ao12 = aoNWithDNF(moves, 12)
-    const mean = totalMean(moves)
+    const mean = totalMeanWithDNF(moves)
     if (submission.moves !== DNF && submission.moves < best.single)
       best.single = submission.moves
     if (submission.moves > worst.single)
@@ -187,7 +150,7 @@ const dataRange = reactive({
 })
 const currentMean = computed(() => {
   const results = stats.value.results.slice(dataRange.start, dataRange.end + 1)
-  return formatResult(totalMean(results.map(r => r.moves)), 2)
+  return formatResult(totalMeanWithDNF(results.map(r => r.moves)), 2)
 })
 const lineOptions = computed<ECOption>(() => {
   const chartMoves = stats.value.results.map(r => r.moves).filter(m => m > 0 && m !== DNF && m !== DNS)

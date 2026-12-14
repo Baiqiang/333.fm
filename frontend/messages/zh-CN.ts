@@ -724,6 +724,10 @@ export default {
     solutionStats: '解法统计',
     analyzedSolutions: '{total} 个已识别解法',
     average: '平均',
+    moveTrend: {
+      title: '成绩走势',
+      description: '周赛、日赛、联赛、练习本、无尽（普通和 Boss）共 {total} 个完整解法，仅自己可见',
+    },
     radar: {
       title: '选手雷达',
       description: '统计识别到 DR 的解法；每项为在平均 {maxMoves} 步以内、至少 {minCount} 个 DR 解法的选手中的百分位，最外圈为最强',

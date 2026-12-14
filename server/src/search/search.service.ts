@@ -35,6 +35,8 @@ import {
 } from './search.dto'
 
 const excludedTypes = [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS]
+/** Fun challenges count moves in other metrics, so they stay out of the analysis facets. */
+const facetExcludedTypes = [...excludedTypes, CompetitionType.FUN_CHALLENGE]
 const excludedSubTypes = [
   CompetitionSubType.EO_PRACTICE,
   CompetitionSubType.DR_PRACTICE,
@@ -311,7 +313,7 @@ export class SearchService {
         .innerJoin('s.competition', 'c')
         .innerJoin('s.user', 'u')
         .where('s.moves > 0')
-        .andWhere('c.type NOT IN (:...excludedTypes)', { excludedTypes })
+        .andWhere('c.type NOT IN (:...excludedTypes)', { excludedTypes: facetExcludedTypes })
         .andWhere('c.sub_type NOT IN (:...excludedSubTypes)', { excludedSubTypes })
         .andWhere(
           new Brackets(sub => {

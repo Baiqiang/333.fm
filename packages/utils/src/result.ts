@@ -29,6 +29,39 @@ export function aoN(results: number[], n = 0, mean = false): number {
   return Number((total / n).toFixed(2))
 }
 
+function sortWithDNF(results: number[]): number[] {
+  return results.slice().sort((a, b) => {
+    if (a === DNF) return b === DNF ? 0 : 1
+    if (b === DNF) return -1
+    return a - b
+  })
+}
+
+function trimmedAverageWithDNF(results: number[], requiredCount: number, trimCount: number): number {
+  if (results.length < requiredCount || results.length <= trimCount * 2) return Number.NaN
+  const trimmed = sortWithDNF(results).slice(trimCount, results.length - trimCount)
+  if (!trimmed.length || trimmed.includes(DNF)) return DNF
+  return Number((trimmed.reduce((sum, result) => sum + result, 0) / trimmed.length).toFixed(2))
+}
+
+/** Mean of the last `n` results, DNF if any of them is DNF. */
+export function moNWithDNF(results: number[], n: number): number {
+  if (results.length < n) return Number.NaN
+  const current = results.slice(-n)
+  if (current.includes(DNF)) return DNF
+  return Number((current.reduce((sum, result) => sum + result, 0) / current.length).toFixed(2))
+}
+
+/** Average of the last `n` results dropping the best and worst; DNF counts as the worst. */
+export function aoNWithDNF(results: number[], n: number): number {
+  return trimmedAverageWithDNF(results.slice(-n), n, 1)
+}
+
+/** Mean of all results with 5% trimmed from each end; DNF counts as the worst. */
+export function totalMeanWithDNF(results: number[]): number {
+  return trimmedAverageWithDNF(results, 1, Math.ceil(results.length * 0.05))
+}
+
 export function betterThan(a: number, b: number): boolean {
   if (a === DNF || a === DNS) return false
   return a < b

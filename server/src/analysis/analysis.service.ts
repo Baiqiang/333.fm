@@ -39,7 +39,7 @@ const MAX_FINISH_CLASSES = 30
 
 const SKIPPED_OUTCOMES = ['no-moves', 'no-stage']
 const TRIGGER_KEY_LENGTH = 64
-const STATS_EXCLUDED_TYPES = [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS]
+const STATS_EXCLUDED_TYPES = [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS, CompetitionType.FUN_CHALLENGE]
 const STATS_EXCLUDED_SUB_TYPES = [
   CompetitionSubType.EO_PRACTICE,
   CompetitionSubType.DR_PRACTICE,

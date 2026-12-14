@@ -724,6 +724,10 @@ export default {
     solutionStats: 'Solution Stats',
     analyzedSolutions: '{total} analyzed solutions',
     average: 'Average',
+    moveTrend: {
+      title: 'Result Trend',
+      description: '{total} complete solutions from weekly, daily, league, practice and endless (regular and boss), only visible to you',
+    },
     radar: {
       title: 'Player Radar',
       description: 'Solutions with a recognized DR only. Each axis is the percentile among solvers with a mean within {maxMoves} moves and at least {minCount} DR solutions, the outer edge the best',

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import dayjs from 'dayjs'
 import { IPaginationOptions, paginate } from 'nestjs-typeorm-paginate'
-import { FindOptionsWhere, In, Repository, TreeRepository } from 'typeorm'
+import { Brackets, FindOptionsWhere, In, Repository, TreeRepository } from 'typeorm'
 
 import { Comments } from '@/entities/comments.entity'
 import {
@@ -18,9 +18,9 @@ import { LeagueEloHistories } from '@/entities/league-elo-histories.entity'
 import { LeagueElos } from '@/entities/league-elos.entity'
 import { LeagueResults } from '@/entities/league-results.entity'
 import { LeagueStandings } from '@/entities/league-standings.entity'
-import { DNF, Results } from '@/entities/results.entity'
+import { DNF, DNS, Results } from '@/entities/results.entity'
 import { Scrambles } from '@/entities/scrambles.entity'
-import { Submissions } from '@/entities/submissions.entity'
+import { SubmissionPhase, Submissions } from '@/entities/submissions.entity'
 import { UserActivities } from '@/entities/user-activities.entity'
 import { Users } from '@/entities/users.entity'
 import { UserService } from '@/user/user.service'
@@ -310,6 +310,35 @@ export class ProfileService {
       }
     }
     return submissions
+  }
+
+  async getUserMoveStats(user: Users) {
+    return this.submissionsRepository
+      .createQueryBuilder('s')
+      .innerJoin('s.competition', 'c')
+      .select(['s.moves AS moves', 'c.type AS type'])
+      .where('s.user_id = :userId', { userId: user.id })
+      .andWhere('s.phase = :phase', { phase: SubmissionPhase.FINISHED })
+      .andWhere('s.moves > 0')
+      .andWhere('s.moves != :dns', { dns: DNS })
+      .andWhere(
+        new Brackets(qb => {
+          qb.where('c.type IN (:...types)', {
+            types: [
+              CompetitionType.WEEKLY,
+              CompetitionType.DAILY,
+              CompetitionType.LEAGUE,
+              CompetitionType.PERSONAL_PRACTICE,
+            ],
+          }).orWhere('(c.type = :endless AND c.sub_type IN (:...endlessSubTypes))', {
+            endless: CompetitionType.ENDLESS,
+            endlessSubTypes: [CompetitionSubType.REGULAR, CompetitionSubType.BOSS_CHALLENGE],
+          })
+        }),
+      )
+      .orderBy('s.created_at', 'ASC')
+      .addOrderBy('s.id', 'ASC')
+      .getRawMany<{ moves: number; type: CompetitionType }>()
   }
 
   async getUserJoinedEndlesses(user: Users) {
