@@ -65,6 +65,12 @@ export class SearchSubmissionFacetsDto extends SearchSubmissionsDto {
   @IsOptional()
   @IsString()
   expand?: string
+
+  /** Also return move count distributions. */
+  @IsOptional()
+  @IsBoolean()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  distribution?: boolean
 }
 
 export class SearchScramblesDto extends PaginationDto {

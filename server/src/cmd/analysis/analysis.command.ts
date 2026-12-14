@@ -5,7 +5,7 @@ import { spawn } from 'child_process'
 import { Command, CommandRunner } from 'nest-commander'
 import { Repository } from 'typeorm'
 
-import { ANALYSIS_VERSION, AnalysisService } from '@/analysis/analysis.service'
+import { ANALYSIS_VERSION, AnalysisService, REANALYZE_OPTIONS } from '@/analysis/analysis.service'
 import { Submissions } from '@/entities/submissions.entity'
 
 const BATCH_SIZE = 1000
@@ -27,8 +27,10 @@ export class AnalysisCommand extends CommandRunner {
       case 'backfill': {
         const force = passedParam.includes('force')
         const option = (name: string) => passedParam.find(p => p.startsWith(`${name}=`))?.slice(name.length + 1)
+        const ids = option('ids')
         const jobs = Number(option('jobs') ?? 1)
-        if (jobs > 1) await this.spawnShards(jobs, force)
+        if (ids) await this.reanalyze(ids)
+        else if (jobs > 1) await this.spawnShards(jobs, force)
         else await this.backfill(force, option('shard'))
         break
       }
@@ -38,9 +40,27 @@ export class AnalysisCommand extends CommandRunner {
         break
       }
       default:
-        this.logger.warn('Usage: pnpm cmd -- analysis backfill [force] [jobs=N] | one <submissionId>')
+        this.logger.warn(
+          'Usage: pnpm cmd -- analysis backfill [force] [jobs=N] | backfill ids=1,2,3 | one <submissionId>',
+        )
         break
     }
+  }
+
+  /** Re-analyzes the given submissions regardless of their current version, e.g. after a reported mistake. */
+  private async reanalyze(ids: string) {
+    const list = [...new Set(ids.split(',').map(Number))].filter(id => Number.isInteger(id) && id > 0)
+    let stored = 0
+    for (const id of list) {
+      try {
+        const result = await this.analysisService.analyze(id, REANALYZE_OPTIONS)
+        if (result) stored++
+        this.logger.log(`#${id}: ${result ? `${result.outcome}, v${result.parserVersion}` : 'removed'}`)
+      } catch (e) {
+        this.logger.error(`#${id}: ${e}`)
+      }
+    }
+    this.logger.log(`Done. Processed ${list.length}, stored ${stored}`)
   }
 
   /** Runs the backfill in `jobs` processes, each taking the submissions with `id % jobs` equal to its index. */
@@ -80,7 +100,7 @@ export class AnalysisCommand extends CommandRunner {
       lastId = rows[rows.length - 1].id
       for (const { id } of rows) {
         try {
-          if (await this.analysisService.analyze(id, { drFinishTimeLimit: 5000 })) stored++
+          if (await this.analysisService.analyze(id, REANALYZE_OPTIONS)) stored++
         } catch (e) {
           this.logger.error(`#${id}: ${e}`)
         }

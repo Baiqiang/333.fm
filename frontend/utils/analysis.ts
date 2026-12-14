@@ -95,7 +95,12 @@ export interface AnalysisFacets {
   eoNiss: AnalysisFacet[]
   subset: AnalysisFacetList
   trigger: AnalysisFacetList
+  /** Only with `distribution=1`. */
+  distribution?: MoveDistribution
 }
+
+/** Counts per cumulative EO / DR / HTR moves, solution length and DR quarter turns. */
+export type MoveDistribution = Record<'eo' | 'dr' | 'htr' | 'moves' | 'qt', { value: number, count: number }[]>
 
 export const ANALYSIS_STEP_CLASSES: Record<AnalysisStepKind, string> = {
   seo: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200',

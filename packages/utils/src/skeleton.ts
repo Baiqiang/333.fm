@@ -438,21 +438,49 @@ const SLICE_MAP: Record<string, string> = {
 }
 
 const MOVE_RE = /(?:[URFDLB]w?|[urfdlb]|[MES]|[xyz])(?:2'?|'2?|3)?/y
-/** Insertion markers, optionally numbered (`@1`, `#2`, `①`). */
-const MARKERS = /[@#%&$¥§]\d*|[\u2460-\u2473]|[[\]{},;.|<>~`_+"“”\\]/g
+/** Insertion markers, optionally numbered (`@1`, `#2`, `①`, `↑`). */
+const MARKERS = /[@#%&$¥§↑↓]\d*|[\u2460-\u2473]|[[\]{},;.|<>~`_+"“”\\]/g
 /** Markers attached to a move (`R^2`, `U*`) are dropped without splitting the move. */
 const ATTACHED_MARKERS = /[\^*!]/g
 /** Standalone insertion markers between moves (`^`, `^2`, `^'`). */
 const LONE_MARKERS = /(?<=^|[\s()])[\^*!]\d*'?(?=$|[\s()])/g
 const COUNTS = /\(\s*[\d\s/+\-=,.]*\)|\[\s*[\d\s/+\-=,.]*\]|(?:^|\s)(?=[/+\-]*\d)[\d/+\-]+(?=\s|$)/g
-/** Emoji used as insertion markers. */
-const EMOJI = /\p{Extended_Pictographic}\uFE0F?/gu
+/** Emoji used as insertion markers, with skin tones and joined sequences (`👍🏽`, `🧑‍💻`). */
+const EMOJI = /\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*/gu
 /** `(D2 B)'`: the prime of the last move written outside the parentheses, `(D2 B')`. */
 const PRIMED_GROUP = /\(([^()]*[URFDLBw])\)'/g
 
-function normalizeText(s: string): string {
+/** A definition line naming its marker with a word in another script: `优势在我：U2 F' B L2 B' F`. */
+const WORD_DEFINITION = /^[ \t]*((?:(?![\0-\x7F])[\p{L}\p{N}])+)[ \t]*(?:=|:|->|→)/gmu
+
+/**
+ * Emoji, and words defined and written elsewhere, are insertion markers: each distinct one is rewritten as its own
+ * `§n` so that their definitions don't mix. Other words stay text.
+ */
+function namedMarkers(s: string): string {
+  let n = 100
+  const next = () => {
+    while (s.includes(`§${n}`))
+      n++
+    return ` §${n++} `
+  }
+  const emoji = new Map<string, string>()
+  for (const [e] of s.matchAll(EMOJI)) {
+    const key = e.replace(/\uFE0F/g, '')
+    if (!emoji.has(key))
+      emoji.set(key, next())
+  }
+  s = s.replace(EMOJI, e => emoji.get(e.replace(/\uFE0F/g, ''))!)
+  const words = [...new Set([...s.matchAll(WORD_DEFINITION)].map(m => m[1]))]
+    .filter(word => s.split(word).length > 2)
+    .sort((a, b) => b.length - a.length)
+  for (const word of words)
+    s = s.split(word).join(next())
   return s
-    .replace(EMOJI, ' # ')
+}
+
+function normalizeText(s: string): string {
+  return namedMarkers(s
     .replace(/[‘’`′´＇]/g, '\'')
     .replace(/（/g, '(')
     .replace(/）/g, ')')
@@ -460,7 +488,7 @@ function normalizeText(s: string): string {
     .replace(/］/g, ']')
     .replace(/：/g, ':')
     .replace(/，/g, ',')
-    .replace(/\u00A0/g, ' ')
+    .replace(/\u00A0/g, ' '))
 }
 
 function normalizeToken(t: string): string {
@@ -699,7 +727,7 @@ function applyReplacements(
 }
 
 /** Insertion or notation definitions, `@ = ...`, `*: ...`, `^ = w`: they don't end the skeleton above. */
-const DEFINITION = /^\s*[@#%&$¥§^*~!\u2460-\u2473]\d*\s*(?:=|:|->|→)/
+const DEFINITION = /^\s*[@#%&$¥§↑↓^*~!\u2460-\u2473]\d*\s*(?:=|:|->|→)/
 
 /** `null` ends a block; `'skip'` (a comment-only line) does not; `'blank'` ends it unless blocks are merged. */
 function splitLines(text: string): (RawLine | 'skip' | 'blank' | null)[] {
@@ -837,7 +865,7 @@ interface CandidateGroup {
   merged: boolean
 }
 
-const MARKER_DEFINITION = /^[ \t]*([@#%&$¥§^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
+const MARKER_DEFINITION = /^[ \t]*([@#%&$¥§↑↓^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
 
 /**
  * Apply `@ = moves` definitions at the markers written before them, and `^ = w` to the moves the marker is

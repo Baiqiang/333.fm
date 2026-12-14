@@ -364,7 +364,28 @@ export class SearchService {
       const num = (v: string | null | undefined) => (v === null || v === undefined ? null : Number(v))
       return { moves: num(row?.moves), eo: num(row?.eo), dr: num(row?.dr), htr: num(row?.htr) }
     }
-    const [total, average, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger] = await Promise.all([
+    const histogram = async (column: string, where = `${column} IS NOT NULL`) => {
+      const rows: { value: string; count: string }[] = await base(dto.q)
+        .andWhere(where, { dnf: DNF })
+        .select(column, 'value')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('value')
+        .orderBy('value', 'ASC')
+        .getRawMany()
+      return rows.map(r => ({ value: Number(r.value), count: Number(r.count) }))
+    }
+    const distribution = async () => {
+      if (!dto.distribution) return undefined
+      const [eo, dr, htr, moves, qt] = await Promise.all([
+        histogram('a.eo_moves'),
+        histogram('a.dr_moves'),
+        histogram('a.htr_moves'),
+        histogram('FLOOR(s.moves / 100)', 's.moves < :dnf'),
+        histogram('a.dr_qt'),
+      ])
+      return { eo, dr, htr, moves, qt }
+    }
+    const [total, average, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger, dist] = await Promise.all([
       base(dto.q).getCount(),
       averages(),
       facet('outcome', 10),
@@ -374,8 +395,20 @@ export class SearchService {
       eoNiss(),
       facet('subset', 30),
       facet('trigger', 30),
+      distribution(),
     ])
-    return { total, average, outcome, rzp, arm, switch: switchStage, eoNiss: eoNissFacet, subset, trigger }
+    return {
+      total,
+      average,
+      outcome,
+      rzp,
+      arm,
+      switch: switchStage,
+      eoNiss: eoNissFacet,
+      subset,
+      trigger,
+      distribution: dist,
+    }
   }
 
   async searchScrambles(dto: SearchScramblesDto) {

@@ -11,7 +11,7 @@ interface SolutionStats {
   subset: StatsRow[]
   trigger: StatsRow[]
   rzp: StatsRow[]
-  distribution: Record<'eo' | 'dr' | 'htr' | 'moves' | 'qt', { value: number, count: number }[]>
+  distribution: MoveDistribution
 }
 
 const { t } = useI18n()
@@ -41,19 +41,6 @@ const summaryCards = computed(() => {
     { label: t('tools.solutionStats.afterDrGap'), value: avg(s.afterDrGap) },
     { label: t('tools.solutionStats.switchEo'), value: String(s.switchEo ?? 0), to: analysisSearchLink('switch', 'eo') },
     { label: t('tools.solutionStats.switchRzp'), value: String(s.switchRzp ?? 0), to: analysisSearchLink('switch', 'rzp') },
-  ]
-})
-const distributions = computed(() => {
-  const d = stats.value?.distribution
-  if (!d)
-    return []
-  const searchBy = (key: string) => (filter: string) => analysisSearchLink(key, filter)
-  return [
-    { key: 'eo', title: t('tools.solutionStats.eoDistribution'), rows: d.eo, tailFrom: 7, link: searchBy('eo') },
-    { key: 'dr', title: t('tools.solutionStats.drDistribution'), rows: d.dr, tailFrom: 16, link: searchBy('dr') },
-    { key: 'htr', title: t('tools.solutionStats.htrDistribution'), rows: d.htr, tailFrom: 25, link: searchBy('htr') },
-    { key: 'moves', title: t('tools.solutionStats.movesDistribution'), rows: d.moves, tailFrom: 40 },
-    { key: 'qt', title: t('tools.solutionStats.qtDistribution'), rows: d.qt, link: searchBy('qt') },
   ]
 })
 const maxOutcome = computed(() => Math.max(1, ...(stats.value?.outcome ?? []).map(r => r.count)))
@@ -91,9 +78,7 @@ const maxOutcome = computed(() => Math.max(1, ...(stats.value?.outcome ?? []).ma
         <h2 class="text-lg font-bold font-poppins mb-2">
           {{ $t('tools.solutionStats.distributions') }}
         </h2>
-        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <Histogram v-for="d in distributions" :key="d.key" :title="d.title" :rows="d.rows" :tail-from="d.tailFrom" :link="d.link" />
-        </div>
+        <MoveDistributions :distribution="stats.distribution" :link="analysisSearchLink" card />
       </section>
 
       <section class="mb-6">

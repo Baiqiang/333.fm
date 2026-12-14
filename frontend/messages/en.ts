@@ -311,6 +311,8 @@ export default {
       version: 'Reported on v{reported}, now v{current}',
       removed: 'No analysis now',
       empty: 'No reports.',
+      reanalyze: 'Re-analyze',
+      reanalyzing: 'Re-analyzing…',
     },
     tutorial: {
       title: 'Tutorial Management',

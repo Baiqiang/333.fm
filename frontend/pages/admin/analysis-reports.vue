@@ -29,6 +29,25 @@ async function fetchData() {
     meta.value = data.value.meta
 }
 await fetchData()
+
+const reanalyzing = ref(new Set<number>())
+async function reanalyze(report: AnalysisReport) {
+  const id = report.submissionId
+  reanalyzing.value.add(id)
+  try {
+    const { analysis } = await useClientApi<{ analysis: AnalysisReport['analysis'] }>(`/analysis/${id}/reanalyze`, { method: 'POST' } as any)
+    for (const r of reports.value) {
+      if (r.submissionId === id)
+        r.analysis = analysis
+    }
+  }
+  catch (e: any) {
+    alert(e?.data?.message ?? e?.message ?? String(e))
+  }
+  finally {
+    reanalyzing.value.delete(id)
+  }
+}
 </script>
 
 <template>
@@ -55,6 +74,14 @@ await fetchData()
             {{ $t('admin.analysisReport.version', { reported: report.parserVersion, current: report.analysis.parserVersion }) }}
           </span>
           <span v-else>{{ $t('admin.analysisReport.removed') }}</span>
+          <button
+            type="button"
+            class="ml-auto px-2 py-0.5 text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 transition-colors"
+            :disabled="reanalyzing.has(report.submissionId)"
+            @click="reanalyze(report)"
+          >
+            {{ reanalyzing.has(report.submissionId) ? $t('admin.analysisReport.reanalyzing') : $t('admin.analysisReport.reanalyze') }}
+          </button>
         </div>
         <div v-if="report.note" class="mt-1 text-orange-600 whitespace-pre-wrap">
           {{ report.note }}

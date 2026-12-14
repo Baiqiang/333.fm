@@ -311,6 +311,8 @@ export default {
       version: '报告时版本 {reported}，当前 {current}',
       removed: '当前已无分析',
       empty: '暂无报告。',
+      reanalyze: '重算',
+      reanalyzing: '重算中…',
     },
     tutorial: {
       title: '教程管理',

@@ -13,7 +13,7 @@ const { timezone } = useDateTime()
 /** Facets showing all their values instead of the top ones. */
 const expanded = ref<SearchFacet[]>([])
 const params = computed(() => {
-  const p: Record<string, string | number> = { userId: props.user.id }
+  const p: Record<string, string | number> = { userId: props.user.id, distribution: 1 }
   if (props.startDate)
     p.startDate = props.startDate
   if (props.endDate)
@@ -161,5 +161,11 @@ const percent = (count: number) => `${Math.round(count / data.value!.total * 100
         </template>
       </div>
     </div>
+    <MoveDistributions
+      v-if="data.distribution"
+      :distribution="data.distribution"
+      :link="(key, filter) => searchLink({ [key]: filter })"
+      class="pt-3 border-t border-gray-100 dark:border-gray-800"
+    />
   </div>
 </template>

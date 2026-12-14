@@ -42,7 +42,7 @@ const showLabel = (value: number) => bars.value.length <= 20 || value % 5 === 0 
 </script>
 
 <template>
-  <div v-if="bars.length" class="bg-white dark:bg-gray-900 shadow-md p-3">
+  <div v-if="bars.length">
     <div class="flex items-baseline justify-between gap-2 mb-2">
       <h3 class="font-bold font-poppins">
         {{ title }}

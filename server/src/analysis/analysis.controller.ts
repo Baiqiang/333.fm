@@ -11,7 +11,7 @@ import { AnalysisReportDto } from '@/dtos/analysis-report.dto'
 import { PaginationDto } from '@/dtos/pagination.dto'
 import { Users } from '@/entities/users.entity'
 
-import { AnalysisService, RADAR_MAX_MOVES } from './analysis.service'
+import { AnalysisService, RADAR_MAX_MOVES, REANALYZE_OPTIONS } from './analysis.service'
 
 const MAX_IDS = 200
 const RADAR_MOVES_RANGE = [16, 80]
@@ -41,6 +41,14 @@ export class AnalysisController {
   @ApiQuery({ type: PaginationDto })
   getReports(@Query() { limit, page }: PaginationDto) {
     return this.analysisService.getReports({ limit, page })
+  }
+
+  @Post(':id/reanalyze')
+  @UseGuards(JwtRequiredGuard, RolesGuard)
+  @Roles(Role.Admin)
+  @ApiBearerAuth()
+  async reanalyze(@Param('id', ParseIntPipe) id: number) {
+    return { analysis: await this.analysisService.analyze(id, REANALYZE_OPTIONS) }
   }
 
   @Post(':id/report')

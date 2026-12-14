@@ -88,6 +88,9 @@ export interface AnalyzeOptions {
   drFinishTimeLimit?: number
 }
 
+/** Options of the backfill and manual re-analysis, which can afford a longer search than the queue. */
+export const REANALYZE_OPTIONS: AnalyzeOptions = { drFinishTimeLimit: 5000 }
+
 @Injectable()
 export class AnalysisService {
   private readonly logger = new Logger(AnalysisService.name)
