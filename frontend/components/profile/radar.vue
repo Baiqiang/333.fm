@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type RadarAxis = 'mean' | 'drGap' | 'afterDrGap' | 'niss' | 'trigger' | 'dnf'
+type RadarAxis = 'mean' | 'stdev' | 'drGap' | 'afterDrGap' | 'niss' | 'trigger'
 
 interface RadarUser {
   id: number
@@ -26,9 +26,9 @@ const props = defineProps<{
   maxMoves?: number
 }>()
 
-const AXES: RadarAxis[] = ['mean', 'drGap', 'afterDrGap', 'dnf', 'niss', 'trigger']
+const AXES: RadarAxis[] = ['mean', 'drGap', 'afterDrGap', 'stdev', 'niss', 'trigger']
 const GAP_AXES: RadarAxis[] = ['drGap', 'afterDrGap']
-const PERCENT_AXES: RadarAxis[] = ['niss', 'dnf']
+const PERCENT_AXES: RadarAxis[] = ['niss']
 const MAX_COMPARED = 3
 const COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444']
 
@@ -76,6 +76,8 @@ function format(axis: RadarAxis, value: number | null) {
     return t('profile.radar.triggerKinds', { kinds: value })
   if (GAP_AXES.includes(axis))
     return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
+  if (axis === 'stdev')
+    return `±${value.toFixed(2)}`
   return PERCENT_AXES.includes(axis) ? percent(value) : value.toFixed(2)
 }
 function detail(u: RadarUser, axis: RadarAxis) {

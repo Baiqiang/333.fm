@@ -57,8 +57,8 @@ export const RADAR_MIN_COUNT = 50
 /** Analyzed solutions (and samples per axis) a user needs to be scored against the pool. */
 export const RADAR_SHOW_COUNT = 20
 /** `drGap` and `afterDrGap` are the moves above the optimal DR from the EO and the optimal finish from the DR. */
-const RADAR_AXES = ['mean', 'drGap', 'afterDrGap', 'niss', 'trigger', 'dnf'] as const
-/** Axes where a higher value ranks better; the others are move counts and the DNF rate. */
+const RADAR_AXES = ['mean', 'stdev', 'drGap', 'afterDrGap', 'niss', 'trigger'] as const
+/** Axes where a higher value ranks better; the others are move counts. */
 const RADAR_HIGHER_BETTER: RadarAxis[] = ['niss', 'trigger']
 
 export type RadarAxis = (typeof RADAR_AXES)[number]
@@ -344,8 +344,11 @@ export class AnalysisService {
       CompetitionStatus.ENDED,
       CompetitionType.PERSONAL_PRACTICE,
     ]
-    const query = async (sql: string) => {
-      const rows: Record<string, string | number | null>[] = await this.analysesRepository.query(sql, params)
+    const query = async (sql: string, extra: unknown[] = []) => {
+      const rows: Record<string, string | number | null>[] = await this.analysesRepository.query(sql, [
+        ...params,
+        ...extra,
+      ])
       return rows.map(row =>
         Object.fromEntries(
           Object.entries(row).map(([k, v]) => [
@@ -361,7 +364,11 @@ export class AnalysisService {
     const htrOptimal = 'LEAST(a.optimal_htr, COALESCE(a.optimal_htr_niss, a.optimal_htr))'
     const afterDR = 'a.final_moves - a.dr_moves'
     const afterDROptimal = 'COALESCE(a.optimal_dr_finish_free, a.optimal_dr_finish)'
-    const [[summary], outcome, subset, trigger, rzp] = await Promise.all([
+    const histogram = async (column: string, where = `${column} IS NOT NULL`, extra: unknown[] = []) =>
+      (
+        await query(`SELECT ${column} value, COUNT(*) count ${from} AND ${where} GROUP BY value ORDER BY value`, extra)
+      ).map(row => ({ value: Number(row.value), count: Number(row.count) }))
+    const [[summary], outcome, subset, trigger, rzp, eo, dr, htr, moves, qt] = await Promise.all([
       query(`SELECT COUNT(*) total,
           AVG(a.eo_moves) eo, AVG(a.dr_moves) dr, AVG(a.htr_moves) htr,
           AVG(CASE WHEN a.outcome IN ('full', 'skeleton') THEN a.final_moves END) final,
@@ -383,8 +390,13 @@ export class AnalysisService {
         ${from} AND a.trigger_key IS NOT NULL GROUP BY a.trigger_key ORDER BY count DESC LIMIT 40`),
       query(`SELECT a.rzp value, a.arm arm, COUNT(*) count, AVG(a.dr_step_moves) drStep, AVG(a.optimal_dr) drOptimal
         ${from} AND a.rzp IS NOT NULL GROUP BY a.rzp, a.arm ORDER BY count DESC LIMIT 40`),
+      histogram('a.eo_moves'),
+      histogram('a.dr_moves'),
+      histogram('a.htr_moves'),
+      histogram('FLOOR(s.moves / 100)', 's.moves > 0 AND s.moves < ?', [DNF]),
+      histogram('a.dr_qt'),
     ])
-    const value = { summary, outcome, subset, trigger, rzp }
+    const value = { summary, outcome, subset, trigger, rzp, distribution: { eo, dr, htr, moves, qt } }
     this.statsCache = { value, expires: Date.now() + 10 * 60 * 1000 }
     return value
   }
@@ -419,7 +431,7 @@ export class AnalysisService {
     const [rows, triggerRows, totalRows]: Record<string, string | number | null>[][] = await Promise.all([
       this.analysesRepository.query(
         `SELECT s.user_id id, u.name name, u.wca_id wcaId, COUNT(*) count, AVG(s.moves) / 100 mean,
-            AVG(${drGap}) drGap, AVG(${afterDrGap}) afterDrGap,
+            STDDEV_POP(s.moves) / 100 stdev, AVG(${drGap}) drGap, AVG(${afterDrGap}) afterDrGap,
             AVG(a.eo_niss OR a.switch_stage IS NOT NULL) niss,
             COUNT(${drGap}) drGapCount, COUNT(${afterDrGap}) afterDrGapCount,
             COUNT(a.trigger_key) triggerCount
@@ -435,44 +447,41 @@ export class AnalysisService {
       ),
       // All public submissions, analyzed or not.
       this.analysesRepository.query(
-        `SELECT s.user_id id, AVG(s.moves = ?) value, COUNT(*) count,
-            AVG(CASE WHEN s.moves < ? THEN s.moves END) / 100 mean
+        `SELECT s.user_id id, AVG(CASE WHEN s.moves < ? THEN s.moves END) / 100 mean
           FROM submissions s
           JOIN competitions c ON c.id = s.competition_id
           WHERE c.type NOT IN (?) AND c.sub_type NOT IN (?) AND (c.status = ? OR c.type = ?)
             AND s.moves > 0 AND s.moves <> ?
           GROUP BY s.user_id`,
-        [DNF, DNF, ...params.slice(0, 4), DNS],
+        [DNF, ...params.slice(0, 4), DNS],
       ),
     ])
     const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v))
     const triggers = new Map(
       triggerRows.map(r => [Number(r.id), { kinds: Number(r.kinds), topShare: num(r.topShare) }]),
     )
-    const totals = new Map(
-      totalRows.map(r => [Number(r.id), { dnf: num(r.value), count: Number(r.count), mean: num(r.mean) }]),
-    )
+    const totals = new Map(totalRows.map(r => [Number(r.id), num(r.mean)]))
     const value = rows.map(r => ({
       id: Number(r.id),
       name: String(r.name),
       wcaId: String(r.wcaId ?? ''),
       count: Number(r.count),
-      overallMean: totals.get(Number(r.id))?.mean ?? null,
+      overallMean: totals.get(Number(r.id)) ?? null,
       values: {
         mean: num(r.mean),
+        stdev: num(r.stdev),
         drGap: num(r.drGap),
         afterDrGap: num(r.afterDrGap),
         niss: num(r.niss),
         trigger: triggers.get(Number(r.id))?.kinds ?? 0,
-        dnf: totals.get(Number(r.id))?.dnf ?? null,
       },
       samples: {
         mean: Number(r.count),
+        stdev: Number(r.count),
         drGap: Number(r.drGapCount),
         afterDrGap: Number(r.afterDrGapCount),
         niss: Number(r.count),
         trigger: Number(r.triggerCount),
-        dnf: totals.get(Number(r.id))?.count ?? 0,
       },
       triggerTopShare: triggers.get(Number(r.id))?.topShare ?? null,
     }))
