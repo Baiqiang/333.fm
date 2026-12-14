@@ -533,6 +533,11 @@ function splitLabel(raw: string): [string, string] {
   let idx = raw.indexOf('//')
   if (idx >= 0)
     return [raw.slice(0, idx), raw.slice(idx + 2)]
+  // A label in parentheses after the moves: `B' L F(4b2 2e)`, `D (eo)`.
+  const trailing = /\(([^()]*[a-z][^()]*)\)\s*$/i.exec(raw)
+  if (trailing && trailing.index > 0 && /[URFDLB]/.test(raw.slice(0, trailing.index))
+    && (classifyLabel(trailing[1]) !== null || !parseMoveText(trailing[1])))
+    return [raw.slice(0, trailing.index), trailing[1]]
   const stripped = raw.replace(COUNTS, m => ' '.repeat(m.length))
   idx = stripped.search(/\/|--/)
   if (idx >= 0)
@@ -649,6 +654,59 @@ function lateReplacement(before: string, open: number, close: number, inverse: b
 }
 
 /**
+ * A group opened on both sides and never closed, e.g. `(R) {R' F2 U2 R` then `(U' B2 U {R2 D2)`: it runs from each
+ * opening bracket to the end of its side, one stretch of the solution `normal inverse⁻¹`. The replacement is written
+ * on the side opened last. Returns the line adding the change on that side, `group⁻¹ to other-group`, which cancels
+ * into the replaced solution. Null without exactly such a pair of brackets.
+ */
+function wrappedReplacement(before: string, openChar: string, to: string): { appended: string, replacement: SkeletonReplacement } | null {
+  const defLine = before.lastIndexOf('\n') + 1
+  if (before.slice(defLine).trim() || !to || /[()[\]{}]/.test(to))
+    return null
+  const clean = before.slice(0, defLine).split('\n').map(l => splitLabel(l)[0].replace(COUNTS, ' ')).join('\n')
+  /** Position of the opening bracket on each side, -1 before it. */
+  const opened: Record<SkeletonSide, number> = { normal: -1, inverse: -1 }
+  const groups: Record<SkeletonSide, string> = { normal: '', inverse: '' }
+  let depth = 0
+  for (const [i, c] of [...clean].entries()) {
+    const side: SkeletonSide = depth > 0 ? 'inverse' : 'normal'
+    if (c === '(') {
+      depth++
+    }
+    else if (c === ')') {
+      depth--
+    }
+    else if (c === openChar) {
+      if (opened[side] >= 0)
+        return null
+      opened[side] = i
+    }
+    else if (opened[side] >= 0) {
+      groups[side] += c
+    }
+    if (depth < 0 || depth > 1)
+      return null
+  }
+  if (opened.normal < 0 || opened.inverse < 0)
+    return null
+  const moves = (side: SkeletonSide) => parseMoveText(groups[side])?.split(' ').filter(Boolean) ?? null
+  const normal = moves('normal')
+  const inverse = moves('inverse')
+  if (!normal || !inverse || [...normal, ...inverse].some(t => t === '(' || t === ')'))
+    return null
+  const side: SkeletonSide = opened.inverse > opened.normal ? 'inverse' : 'normal'
+  const [own, other] = side === 'inverse' ? [inverse, normal] : [normal, inverse]
+  const added = parseMoveText(to)
+  if (!added)
+    return null
+  const change = [...invertMoves(own), added, ...other].join(' ')
+  return {
+    appended: side === 'inverse' ? `(${change})` : change,
+    replacement: { from: `${normal.join(' ')} (${inverse.join(' ')})`, to: side === 'inverse' ? `(${to})` : to },
+  }
+}
+
+/**
  * Apply `[]->moves` definitions: the moves replace the latest `[...]` (or `{...}`) group before the
  * definition. A group spanning lines starts and ends on the normal side; only its normal moves are replaced, at
  * the opening bracket. A parenthesized replacement of moves already inside parentheses loses its own parentheses. With
@@ -689,6 +747,13 @@ function applyReplacements(
         break
       open = open > 0 ? before.lastIndexOf(openChar, open - 1) : -1
     }
+    const wrapped = open < 0 && !before.includes(closeChar) ? wrappedReplacement(before, openChar, to) : null
+    if (wrapped) {
+      replacements.push(wrapped.replacement)
+      const defLine = before.lastIndexOf('\n') + 1
+      text = `${before.slice(0, defLine)}${wrapped.appended} ${text.slice(end)}`
+      continue
+    }
     if (open < 0 || (!to && !deleted)) {
       text = before + text.slice(end)
       continue
@@ -723,7 +788,8 @@ function applyReplacements(
       : before.slice(close + 1)
     text = `${before.slice(0, open)} ${to} ${kept}${text.slice(end)}`
   }
-  return { text, replacements }
+  const tidy = (moves: string) => moves.replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim()
+  return { text, replacements: replacements.map(r => ({ from: tidy(r.from), to: tidy(r.to) })) }
 }
 
 /** Insertion or notation definitions, `@ = ...`, `*: ...`, `^ = w`: they don't end the skeleton above. */
@@ -917,6 +983,27 @@ function definedInside(comment: string, block: SkeletonBlock): boolean {
   return false
 }
 
+const BRACKET_GROUP = /\[[^[\]\n]*[URFDLB][^[\]\n]*\]/
+
+/**
+ * Readings with `[]->` added before the line after a `[...]` group that has no definition of its own: the line
+ * written as the moves replacing the group. Kept only when it matches the solution better than the text as written.
+ */
+function implicitReplacements(text: string): string[] {
+  const rows = text.split('\n')
+  const out: string[] = []
+  rows.forEach((row, i) => {
+    if (!BRACKET_GROUP.test(row.split('//')[0]) || rows.slice(i + 1).some(r => /^\s*\[/.test(r) && REPLACEMENT.test(r)))
+      return
+    const j = rows.findIndex((r, k) => k > i && r.trim())
+    const next = rows[j]
+    if (j < 0 || /[[\]]/.test(next) || REPLACEMENT.test(next) || DEFINITION.test(next) || !parseMoveText(splitLabel(next)[0]))
+      return
+    out.push([...rows.slice(0, j), `[]->${next.trimStart()}`, ...rows.slice(j + 1)].join('\n'))
+  })
+  return out
+}
+
 /**
  * Line groups of the comment as written, with `[]->` replacements applied in place and as a branch. Each is
  * split at blank lines and merged across them. Earlier candidates win ties, so the text as written comes first.
@@ -930,6 +1017,8 @@ function candidateGroups(comment: string, defined = false): CandidateGroup[] {
   const readings = [{ text, replacements: [] as SkeletonReplacement[] }]
   if (REPLACEMENT.test(text))
     readings.push(applyReplacements(text, 'late'), applyReplacements(text), applyReplacements(text, 'branch'))
+  for (const implicit of implicitReplacements(text))
+    readings.push(applyReplacements(implicit))
   const seen = new Set<string>()
   const out: CandidateGroup[] = []
   for (const acrossBlankLines of [false, true]) {
@@ -1037,13 +1126,17 @@ function isSolution(block: SkeletonBlock, solution: readonly string[]): boolean 
   return moves.length === sorted.length && moves.every((m, i) => m === sorted[i])
 }
 
+/** Moves matching the start (normal moves) and the end (inverse moves) of the solution, in any parallel order. */
 function matchScore(block: SkeletonBlock, solution: readonly string[]): number {
-  const normal = cancelMoves(block.lines.flatMap(l => l.normal))
-  const tail = cancelMoves(block.lines.flatMap(l => l.inverse)).map(m => twistToString(invertTwist(stringToTwist(m))))
+  const invert = (m: string) => twistToString(invertTwist(stringToTwist(m)))
+  const normal = sortParallel(cancelMoves(block.lines.flatMap(l => l.normal)))
+  const tail = sortParallel(cancelMoves(block.lines.flatMap(l => l.inverse)).map(invert))
+  const start = sortParallel(solution)
+  const end = sortParallel([...solution].reverse())
   let p = 0
-  while (p < normal.length && p < solution.length && normal[p] === solution[p]) p++
+  while (p < normal.length && p < start.length && normal[p] === start[p]) p++
   let s = 0
-  while (s < tail.length && s < solution.length - p && tail[s] === solution[solution.length - 1 - s]) s++
+  while (s < tail.length && s < end.length - p && tail[s] === end[s]) s++
   return p + s
 }
 
@@ -1153,6 +1246,34 @@ function repairBlock(scramble: Algorithm, block: SkeletonBlock, solution: readon
     }
   }
   return best
+}
+
+const MAX_BOUNDARY_SHIFT = 3
+
+/**
+ * Lines split a few moves early: a line short of its label reaches it with the first moves of the next line, e.g.
+ * `... B' L F (DR)` / `L2 R' F L2 ... (HTR)` where DR needs `L2 R'`. Only lines without NISS.
+ */
+function shiftBoundaries(scramble: Algorithm, block: SkeletonBlock): SkeletonBlock | null {
+  let group: RawLine[] = block.lines.map(l => ({ raw: l.raw, moves: l.moves, label: l.label, expected: l.expected }))
+  let current = block
+  for (const i of block.mismatches) {
+    const next = group[i + 1]?.moves.split(' ') ?? []
+    if (/[()]/.test(group[i].moves))
+      continue
+    for (let k = 1; k <= Math.min(MAX_BOUNDARY_SHIFT, next.length - 1) && !/[()]/.test(next[k - 1]); k++) {
+      const trial = group.map(l => ({ ...l }))
+      trial[i].moves = `${trial[i].moves} ${next.slice(0, k).join(' ')}`
+      trial[i + 1].moves = next.slice(k).join(' ')
+      const replayed = replayBlock(scramble, trial, false)
+      if (replayed && !replayed.mismatches.includes(i) && replayed.mismatches.length < current.mismatches.length) {
+        group = trial
+        current = replayed
+        break
+      }
+    }
+  }
+  return current === block ? null : current
 }
 
 // ---------------------------------------------------------------- analysis
@@ -1513,6 +1634,56 @@ function moveToRzp(steps: SkeletonStep[], side: SkeletonSide, count: number) {
   rzp.total += count
 }
 
+/**
+ * Half turns after the last quarter turn of the line reaching HTR belong to the finish: HTR ends with that quarter
+ * turn (the half turns keep the cube in HTR). Splits the line between an HTR step and the finish step after it, and
+ * returns the side and number of moves moved to the finish.
+ */
+function splitHtrTail(steps: SkeletonStep[], lines: SkeletonLine[], index: number): { side: SkeletonSide, count: number } | null {
+  const line = lines[index]
+  const side = lastSide(line)
+  const moves = line[side]
+  let lastQuarter = moves.length - 1
+  while (lastQuarter >= 0 && !isQuarterTurn(moves[lastQuarter])) lastQuarter--
+  const count = moves.length - 1 - lastQuarter
+  if (lastQuarter < 0 || !count)
+    return null
+  const at = steps.findIndex(s => s.lines.includes(index))
+  const step = steps[at]
+  if (step.kind === 'htr' && step.lines[step.lines.length - 1] === index) {
+    let finish = steps[at + 1]
+    if (finish?.kind !== 'finish') {
+      finish = { kind: 'finish', lines: [], normal: [], inverse: [], moves: 0, total: 0, stage: step.stage, label: '' }
+      steps.splice(at + 1, 0, finish)
+    }
+    finish[side].unshift(...step[side].splice(step[side].length - count))
+    finish.lines.unshift(index)
+    finish.stage = Math.max(finish.stage, step.stage)
+    step.stage = SkeletonStage.HTR
+  }
+  else if (step.kind === 'finish' && step.lines[0] === index && steps[at - 1]?.kind === 'dr') {
+    const htr: SkeletonStep = {
+      kind: 'htr',
+      lines: [index],
+      normal: line.normal.slice(0, side === 'normal' ? -count : undefined),
+      inverse: line.inverse.slice(0, side === 'inverse' ? -count : undefined),
+      moves: 0,
+      total: 0,
+      stage: SkeletonStage.HTR,
+      label: '',
+    }
+    step.normal.splice(0, htr.normal.length)
+    step.inverse.splice(0, htr.inverse.length)
+    steps.splice(at, 0, htr)
+  }
+  else {
+    return null
+  }
+  for (const s of steps)
+    s.moves = s.normal.length + s.inverse.length
+  return { side, count }
+}
+
 function extractTrigger(line: SkeletonLine, drAxis: CubeAxis): SkeletonTrigger | null {
   const side = lastSide(line)
   const moves = side === 'normal' ? line.normal : line.inverse
@@ -1548,7 +1719,7 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
     : written
   const repairedBlocks = new Set<SkeletonBlock>()
   const candidates = blocks.map((b) => {
-    const fixed = b.mismatches.length && solutionMoves ? repairBlock(s, b, solutionMoves) : null
+    const fixed = !b.mismatches.length ? null : (solutionMoves && repairBlock(s, b, solutionMoves)) || shiftBoundaries(s, b)
     if (!fixed)
       return b
     fixed.inverted = b.inverted
@@ -1580,11 +1751,6 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
   const seoStep = steps.find(x => x.kind === 'seo')
   if (seo?.detail && seoStep)
     seoStep.detail = seo.detail
-  const finishStep = steps.filter(x => x.kind === 'finish').pop()
-  if (finishStep && finishStep.stage !== SkeletonStage.SOLVED) {
-    const last = finishStep.lines[finishStep.lines.length - 1]
-    finishStep.detail = leftPieces(scramble, skeletonText(lines.slice(0, last + 1))) ?? undefined
-  }
   const totalOf = (kind: SkeletonStepKind) => {
     const matching = steps.filter(x => x.kind === kind)
     return matching.length ? matching[matching.length - 1].total : null
@@ -1648,12 +1814,26 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
         htrGroup = merged?.def.group ?? null
       }
     }
-    const htr = outcome !== 'dr-merged' ? htrLineOf(main, dr) : undefined
-    if (htr !== undefined && lines[htr].stage >= SkeletonStage.HTR)
-      checkpoints.htr = skeletonText(lines.slice(0, htr + 1))
+    const reached = main.firstAt[SkeletonStage.HTR]
+    // A line going from DR to solved is HTR and the finish together.
+    const htr = outcome === 'dr-merged' ? undefined : htrLineOf(main, dr) ?? (reached !== undefined && reached > dr ? reached : undefined)
+    if (htr !== undefined && lines[htr].stage >= SkeletonStage.HTR) {
+      const tail = splitHtrTail(steps, lines, htr)
+      const normal = lines.slice(0, htr + 1).flatMap(l => l.normal)
+      const inverse = lines.slice(0, htr + 1).flatMap(l => l.inverse)
+      if (tail)
+        (tail.side === 'normal' ? normal : inverse).splice(-tail.count)
+      if (tail || htrLineOf(main, dr) !== undefined)
+        checkpoints.htr = joinSkeleton(normal, inverse)
+    }
   }
   else if (main && eoIndex !== undefined) {
     eoAxis = lines[eoIndex].eo[0] ?? null
+  }
+  const finishStep = steps.filter(x => x.kind === 'finish').pop()
+  if (finishStep && finishStep.stage !== SkeletonStage.SOLVED) {
+    const last = finishStep.lines[finishStep.lines.length - 1]
+    finishStep.detail = leftPieces(scramble, skeletonText(lines.slice(0, last + 1))) ?? undefined
   }
   applyCancellation(steps)
 
