@@ -4,10 +4,9 @@ definePageMeta({
 })
 const { t } = useI18n()
 const route = useRoute()
-const bus = useEventBus('submission')
 const submissions = ref<Submission[]>([])
 const meta = usePaginationMeta()
-bus.on(fetchData)
+useOnSubmissionChange(fetchData)
 await fetchData()
 async function fetchData() {
   const { data } = await useApi<Pagination<Submission>>('/user/favorites', {

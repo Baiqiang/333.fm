@@ -2,7 +2,6 @@
 const i18n = useI18n()
 const { t } = i18n
 const { params } = useRoute()
-const bus = useEventBus('submission')
 const user = useUser()
 const { data, error } = await useApi<Competition>(`/fun-challenges/${params.alias}`)
 if (!data.value || error.value) {
@@ -38,7 +37,7 @@ useSeoMeta({
   title: () => `${name.value} - ${t('funChallenge.title')}`,
 })
 useIntervalFn(fetchSubmissions, 5000)
-bus.on(fetchSubmissions)
+useOnSubmissionChange(fetchSubmissions)
 </script>
 
 <template>

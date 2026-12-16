@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n()
 const { params } = useRoute()
-const bus = useEventBus('submission')
 const apiPath = computed<string>(() => `/chain/${params.number}/${params.phase}`)
 const { data, error } = await useApi<{ scramble: Scramble, tree: Submission | null }>(`/chain/${params.number}`)
 if (!data.value || error.value) {
@@ -36,7 +35,7 @@ useSeoMeta({
   title: `${params.phase} - ${t('weekly.scramble', { number: params.number })} - ${t('chain.title')}`,
 })
 useIntervalFn(fetchSubmissions, 5000)
-bus.on(fetchSubmissions)
+useOnSubmissionChange(fetchSubmissions)
 </script>
 
 <template>

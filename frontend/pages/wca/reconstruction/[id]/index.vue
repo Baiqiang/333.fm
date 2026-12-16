@@ -16,8 +16,7 @@ const syncingWcaData = ref(false)
 const syncWcaDataError = ref('')
 const syncWcaDataQueued = ref(false)
 
-const bus = useEventBus('submission')
-bus.on(() => refreshReconData())
+useOnSubmissionChange(() => refreshReconData())
 
 const myRecon = computed(() =>
   reconData.value?.recons.find(r => r.userId === user.id) ?? null,

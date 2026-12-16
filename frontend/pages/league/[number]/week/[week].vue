@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const user = useUser()
 const { week } = useRoute().params
-const bus = useEventBus('submission')
 
 const season = inject(SYMBOL_LEAGUE_SEASON)!
 const baseURL = `/league/season/${season.value.number}/${week}`
@@ -60,7 +59,7 @@ useSeoMeta({
   title: `${competition.value.name}`,
 })
 useIntervalFn(updateData, 5000)
-bus.on(fetchSubmissions)
+useOnSubmissionChange(fetchSubmissions)
 </script>
 
 <template>

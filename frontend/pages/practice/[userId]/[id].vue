@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const { params } = useRoute()
 const { t, locale } = useI18n()
-const bus = useEventBus('submission')
 const user = useUser()
 const profile = inject(SYMBOL_USER)!
 if (!profile) {
@@ -57,7 +56,7 @@ useSeoMeta({
   })}`),
 })
 useIntervalFn(fetchData, 5000)
-bus.on(fetchData)
+useOnSubmissionChange(fetchData)
 </script>
 
 <template>

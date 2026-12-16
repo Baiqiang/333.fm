@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n()
 const { params } = useRoute()
-const bus = useEventBus('submission')
 const user = useUser()
 const { data, error } = await useApi<Competition>(`/daily/${params.day}`)
 if (!data.value || error.value) {
@@ -34,7 +33,7 @@ useSeoMeta({
   title: `${competition.value.name} - ${t('daily.title')}`,
 })
 useIntervalFn(fetchSubmissions, 5000)
-bus.on(fetchSubmissions)
+useOnSubmissionChange(fetchSubmissions)
 </script>
 
 <template>

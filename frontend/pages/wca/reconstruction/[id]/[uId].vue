@@ -7,8 +7,7 @@ const uId = computed(() => route.params.uId as string)
 
 const { data, refresh } = await useApi<WcaReconUserData>(`wca/reconstruction/${wcaCompetitionId.value}/user/${uId.value}`)
 
-const bus = useEventBus('submission')
-bus.on(() => refresh())
+useOnSubmissionChange(() => refresh())
 
 const recon = computed(() => data.value?.recon ?? null)
 const competition = computed(() => data.value?.competition ?? undefined)

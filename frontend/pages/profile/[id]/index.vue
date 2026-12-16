@@ -1,11 +1,10 @@
 <script setup lang="ts">
 const route = useRoute()
-const bus = useEventBus('submission')
 const user = inject(SYMBOL_USER)!
 const currentUser = useUser()
 const submissions: Ref<Submission[]> = ref([])
 const meta = usePaginationMeta()
-bus.on(fetchData)
+useOnSubmissionChange(fetchData)
 await fetchData()
 watch(() => route.query, async () => {
   await fetchData()
