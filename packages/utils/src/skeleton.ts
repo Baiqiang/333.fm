@@ -439,7 +439,7 @@ const SLICE_MAP: Record<string, string> = {
 
 const MOVE_RE = /(?:[URFDLB]w?|[urfdlb]|[MES]|[xyz])(?:2'?|'2?|3)?/y
 /** Insertion markers, optionally numbered (`@1`, `#2`, `①`, `↑`). */
-const MARKERS = /[@#%&$¥§↑↓]\d*|[\u2460-\u2473]|[[\]{},;.|<>~`_+"“”\\]/g
+const MARKERS = /[@#%&$¥§↑↓←→⇐⇒]\d*|[\u2460-\u2473]|[[\]{},;.|<>~`_+"“”\\]/g
 /** Markers attached to a move (`R^2`, `U*`) are dropped without splitting the move. */
 const ATTACHED_MARKERS = /[\^*!]/g
 /** Standalone insertion markers between moves (`^`, `^2`, `^'`). */
@@ -793,7 +793,9 @@ function applyReplacements(
 }
 
 /** Insertion or notation definitions, `@ = ...`, `*: ...`, `^ = w`: they don't end the skeleton above. */
-const DEFINITION = /^\s*[@#%&$¥§↑↓^*~!\u2460-\u2473]\d*\s*(?:=|:|->|→)/
+const DEFINITION = /^\s*[@#%&$¥§↑↓←→⇐⇒^*~!\u2460-\u2473]\d*\s*(?:=|:|->|→)/
+/** Arrows standing alone between moves are insertion markers, not `a → b` definitions. */
+const LONE_ARROWS = /(?<=^|[\s()])[←→⇐⇒]\d*(?=$|[\s()])/g
 
 /** `null` ends a block; `'skip'` (a comment-only line) does not; `'blank'` ends it unless blocks are merged. */
 function splitLines(text: string): (RawLine | 'skip' | 'blank' | null)[] {
@@ -810,7 +812,7 @@ function splitLines(text: string): (RawLine | 'skip' | 'blank' | null)[] {
         return 'skip'
       if (DEFINITION.test(movePart) || REPLACEMENT.test(movePart))
         return 'skip'
-      if (/[=:]|->|→/.test(movePart))
+      if (/[=:]|->|→/.test(movePart.replace(LONE_ARROWS, ' ')))
         return null
       let moves = parseMoveText(movePart)
       if (!moves && !label) {
@@ -863,8 +865,10 @@ function replayBlock(scramble: Algorithm, group: RawLine[], invert: boolean): Sk
     prevN = alg.twists.length
     prevI = alg.inverseTwists.length
   }
-  if (!lines.length)
-    return null
+  return lines.length ? blockOf(lines, invert) : null
+}
+
+function blockOf(lines: SkeletonLine[], invert: boolean): SkeletonBlock {
   const firstAt: Partial<Record<SkeletonStage, number>> = {}
   lines.forEach((l, i) => {
     for (let s = SkeletonStage.EO; s <= l.stage; s++) {
@@ -931,7 +935,7 @@ interface CandidateGroup {
   merged: boolean
 }
 
-const MARKER_DEFINITION = /^[ \t]*([@#%&$¥§↑↓^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
+const MARKER_DEFINITION = /^[ \t]*([@#%&$¥§↑↓←→⇐⇒^*~!\u2460-\u2473]\d*)\s*(?:=|:|->|→)\s*([^\n]*)$/m
 
 /**
  * Apply `@ = moves` definitions at the markers written before them, and `^ = w` to the moves the marker is
@@ -1528,9 +1532,11 @@ function sliceEO(scramble: string, block: SkeletonBlock, dr: number | undefined)
   const { lines } = block
   const index = lines.findIndex(l => SEO_LABEL.test(l.label))
   if (index < 0 || (dr !== undefined && index >= dr)) {
-    // DR-Xs written without the slice EO step: no EO before DR, and DR-Xs labels on the lines before it.
-    const drx = dr !== undefined && block.firstAt[SkeletonStage.EO] === dr
-      && lines.slice(0, dr).some(l => DRX_LABEL.test(l.label))
+    // DR-Xs written without the slice EO step: no EO before DR, and DR-Xs labels on the lines before it,
+    // or no stage labels at all (`1S`, or nothing).
+    const before = dr !== undefined ? lines.slice(0, dr) : []
+    const drx = before.length > 0 && block.firstAt[SkeletonStage.EO] === dr
+      && (before.some(l => DRX_LABEL.test(l.label)) || before.every(l => l.expected === null && !BLOCK_LABEL.test(l.label)))
     return drx ? { index: -1, detail: null } : null
   }
   const next = lines.slice(index + 1).find(l => l.normal.length || l.inverse.length)
@@ -1557,6 +1563,157 @@ function sliceEO(scramble: string, block: SkeletonBlock, dr: number | undefined)
     ?? found.find(f => f.slice === slice || f.axis === axis)
     ?? found[0]
   return best ? { index, detail: `${best.slice}/${best.axis}` } : null
+}
+
+/** Moves of a line in written order, with their side; null when the text doesn't map onto the parsed moves. */
+function orderedMoves(line: SkeletonLine): { move: string, side: SkeletonSide }[] | null {
+  const result: { move: string, side: SkeletonSide }[] = []
+  const next = { normal: 0, inverse: 0 }
+  let side: SkeletonSide = 'normal'
+  for (const token of line.moves.replace(/[()]/g, ' $& ').split(/\s+/).filter(Boolean)) {
+    if (token === '(' || token === ')') {
+      side = token === '(' ? 'inverse' : 'normal'
+      continue
+    }
+    const move = line[side][next[side]++]
+    if (move === undefined)
+      return null
+    result.push({ move, side })
+  }
+  return next.normal === line.normal.length && next.inverse === line.inverse.length ? result : null
+}
+
+function movesText(moves: { move: string, side: SkeletonSide }[]): string {
+  return moves.map((m, i) => {
+    const open = m.side === 'inverse' && moves[i - 1]?.side !== 'inverse' ? '( ' : ''
+    const close = m.side === 'inverse' && moves[i + 1]?.side !== 'inverse' ? ' )' : ''
+    return `${open}${m.move}${close}`
+  }).join(' ')
+}
+
+/**
+ * EO first reached on the DR line, after unlabeled lines mixing both sides: the moves of one side alone solve EO
+ * (`(B F2 D2 R) D L'` / `R2 D2 R U' R'`: EO `D L' R2 D2 R U'`). Rewrites the lines up to DR as the shortest such
+ * EO, then the remaining moves in written order. Lines on one side before DR stay DR-Xs steps.
+ */
+function splitEOBySide(scramble: string, block: SkeletonBlock): SkeletonBlock | null {
+  const { lines, firstAt } = block
+  const dr = firstAt[SkeletonStage.DR]
+  if (!dr || firstAt[SkeletonStage.EO] !== dr)
+    return null
+  const before = lines.slice(0, dr)
+  if (!before.every(l => l.expected === null && !BLOCK_LABEL.test(l.label) && !DRX_LABEL.test(l.label))
+    || !before.some(l => l.normal.length) || !before.some(l => l.inverse.length))
+    return null
+  const ordered = lines.slice(0, dr + 1).map(orderedMoves)
+  if (ordered.some(m => !m))
+    return null
+  const moves = ordered.flat() as { move: string, side: SkeletonSide }[]
+  const drLine = lines[dr]
+  let best: { side: SkeletonSide, count: number } | null = null
+  for (const side of ['normal', 'inverse'] as SkeletonSide[]) {
+    const own = moves.filter(m => m.side === side).map(m => m.move)
+    for (let count = 1; count < own.length && (!best || count < best.count); count++) {
+      const prefix = own.slice(0, count)
+      const eo = skeletonCube(scramble, side === 'normal' ? prefix.join(' ') : `( ${prefix.join(' ')} )`)?.getEdgeOrientationStatus() ?? []
+      if (eo.some(a => drLine.eo.includes(a) && drLine.dr.some(d => d !== a))) {
+        best = { side, count }
+        break
+      }
+    }
+  }
+  if (!best)
+    return null
+  let taken = 0
+  const eoMoves: typeof moves = []
+  const rest: typeof moves = []
+  for (const m of moves) {
+    if (m.side === best.side && taken < best.count) {
+      eoMoves.push(m)
+      taken++
+    }
+    else {
+      rest.push(m)
+    }
+  }
+  const eoText = movesText(eoMoves)
+  const eoLine = replayLine(scramble, '', eoText, { ...lines[0], label: before.map(l => l.label).filter(Boolean).join(' / '), expected: null })
+  const newDR = replayLine(scramble, eoText, movesText(rest), drLine)
+  if (!eoLine || !newDR || eoLine.stage !== SkeletonStage.EO || newDR.stage !== drLine.stage)
+    return null
+  return { ...blockOf([eoLine, newDR, ...lines.slice(dr + 1)], block.inverted), replacements: block.replacements }
+}
+
+/** A line with the moves `text`, written after the skeleton `prefix`, keeping the text and label of `source`. */
+function replayLine(scramble: string, prefix: string, text: string, source: SkeletonLine): SkeletonLine | null {
+  const s = parseAlgorithm(normalizeText(scramble))
+  const alg = parseAlgorithm(closeParens(`${prefix} ${text}`))
+  const own = parseAlgorithm(closeParens(text))
+  if (!s || !alg || !own)
+    return null
+  const state = stateOf(s, alg)
+  return {
+    raw: source.raw,
+    moves: text,
+    label: source.label,
+    expected: source.expected,
+    stage: state.stage,
+    eo: state.eo,
+    dr: state.dr,
+    normal: own.twists.map(twistToString),
+    inverse: own.inverseTwists.map(twistToString),
+  }
+}
+
+/** Quarter turns of the faces of `axis` are the only moves changing the edge orientation on it. */
+function flipsEO(move: string, axis: CubeAxis): boolean {
+  return axis.includes(move[0]) && isQuarterTurn(move)
+}
+
+/** EO and DR axes as `analyzeSkeleton` reports them, from the EO line and the DR line. */
+function stepAxes(eoLine: SkeletonLine, drLine: SkeletonLine): { eoAxis: CubeAxis | null, drAxis: CubeAxis } {
+  const candidates = eoLine.eo
+  const drAxis = drLine.dr.find(a => !(candidates.length === 1 && candidates[0] === a)) ?? drLine.dr[0]
+  return { eoAxis: candidates.find(a => a !== drAxis) ?? null, drAxis }
+}
+
+/**
+ * EO ends with the last quarter turn, in written order, of the faces of its axis (`D L' R2 D2 R U' R'` on UD: EO
+ * `D L' R2 D2 R U'`): the moves after it on the EO line are split off as a line of their own, an RZP step. Without
+ * such a move the scramble already has the EO: an empty EO line is inserted before the lines.
+ */
+function trimEOTail(scramble: string, block: SkeletonBlock): SkeletonBlock | null {
+  const { lines, firstAt } = block
+  const eo = firstAt[SkeletonStage.EO]
+  const dr = firstAt[SkeletonStage.DR]
+  if (eo === undefined || dr === undefined || eo >= dr || !DR_OUTCOMES.includes(outcomeOf(block))
+    || lines.some(l => SEO_LABEL.test(l.label)))
+    return null
+  const { eoAxis } = stepAxes(lines[eo], lines[dr])
+  if (!eoAxis)
+    return null
+  const ordered = lines.slice(0, eo + 1).map(orderedMoves)
+  if (ordered.some(m => !m))
+    return null
+  const lastFlip = (moves: { move: string }[]) => moves.reduce((last, x, i) => (flipsEO(x.move, eoAxis) ? i : last), -1)
+  let k = ordered.length - 1
+  while (k >= 0 && lastFlip(ordered[k]!) < 0) k--
+  const empty: SkeletonLine = { ...lines[0], raw: '', moves: '', label: '', expected: null, normal: [], inverse: [] }
+  if (k < 0) {
+    const none = replayLine(scramble, '', '', empty)
+    return none?.eo.includes(eoAxis) ? { ...blockOf([none, ...lines], block.inverted), replacements: block.replacements } : null
+  }
+  const moves = ordered[k]!
+  const cut = lastFlip(moves) + 1
+  if (cut === moves.length)
+    return null
+  const prefix = skeletonText(lines.slice(0, k))
+  const headText = movesText(moves.slice(0, cut))
+  const head = replayLine(scramble, prefix, headText, lines[k])
+  const tail = replayLine(scramble, `${prefix} ${headText}`, movesText(moves.slice(cut)), { ...empty, raw: lines[k].raw })
+  if (!head?.eo.includes(eoAxis) || !tail)
+    return null
+  return { ...blockOf([...lines.slice(0, k), head, tail, ...lines.slice(k + 1)], block.inverted), replacements: block.replacements }
 }
 
 const MAX_LEFT_PIECES = 5
@@ -1786,6 +1943,10 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
       main = pickMain([written, ...defined.filter(b => definedInside(comment, b))], solutionMoves)
   }
   const repaired = !!main && repairedBlocks.has(main)
+  if (main) {
+    main = splitEOBySide(scramble, main) ?? main
+    main = trimEOTail(scramble, main) ?? main
+  }
   const outcome = outcomeOf(main)
   const lines = main?.lines ?? []
   const hasDR = DR_OUTCOMES.includes(outcome)
@@ -1818,10 +1979,8 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
     checkpoints.eo = skeletonText(lines.slice(0, eoIndex + 1))
   if (main && hasDR) {
     const dr = main.firstAt[SkeletonStage.DR]!
-    const eoCandidates = eoIndex !== undefined ? lines[eoIndex].eo : []
     const drLine = lines[dr]
-    drAxis = drLine.dr.find(a => !(eoCandidates.length === 1 && eoCandidates[0] === a)) ?? drLine.dr[0]
-    eoAxis = eoCandidates.find(a => a !== drAxis) ?? null
+    ;({ eoAxis, drAxis } = stepAxes(eoIndex !== undefined ? lines[eoIndex] : { ...drLine, eo: [] }, drLine))
     checkpoints.rzp = skeletonText(lines.slice(0, dr))
     checkpoints.dr = skeletonText(lines.slice(0, dr + 1))
     if (outcome !== 'dr-merged' && !seo)

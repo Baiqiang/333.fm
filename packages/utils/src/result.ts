@@ -37,7 +37,8 @@ function sortWithDNF(results: number[]): number[] {
   })
 }
 
-function trimmedAverageWithDNF(results: number[], requiredCount: number, trimCount: number): number {
+/** Average after dropping `trimCount` from each end; DNF counts as the worst. */
+export function trimmedAverageWithDNF(results: number[], requiredCount: number, trimCount: number): number {
   if (results.length < requiredCount || results.length <= trimCount * 2) return Number.NaN
   const trimmed = sortWithDNF(results).slice(trimCount, results.length - trimCount)
   if (!trimmed.length || trimmed.includes(DNF)) return DNF

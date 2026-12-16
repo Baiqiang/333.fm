@@ -729,7 +729,7 @@ export default {
       description: '周赛、日赛、联赛、练习本、无尽（普通和 Boss）共 {total} 个完整解法，仅自己可见',
     },
     radar: {
-      title: '选手雷达',
+      title: '风格雷达',
       description: '统计识别到 DR 的解法；每项为在平均 {maxMoves} 步以内、至少 {minCount} 个 DR 解法的选手中的百分位，最外圈为最强',
       aboveMax: '总平均 {mean} 步，超过 {maxMoves} 步，未进入基准池，百分位仍按基准池计算',
       triggerKinds: '{kinds} 种',

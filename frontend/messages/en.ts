@@ -729,7 +729,7 @@ export default {
       description: '{total} complete solutions from weekly, daily, league, practice and endless (regular and boss), only visible to you',
     },
     radar: {
-      title: 'Player Radar',
+      title: 'Style Radar',
       description: 'Solutions with a recognized DR only. Each axis is the percentile among solvers with a mean within {maxMoves} moves and at least {minCount} DR solutions, the outer edge the best',
       aboveMax: 'Overall mean {mean}, above {maxMoves}: not in the reference pool, still ranked against it',
       triggerKinds: '{kinds} kinds',

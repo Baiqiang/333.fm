@@ -316,7 +316,7 @@ export class ProfileService {
     return this.submissionsRepository
       .createQueryBuilder('s')
       .innerJoin('s.competition', 'c')
-      .select(['s.moves AS moves', 'c.type AS type'])
+      .select(['s.moves AS moves', 'c.type AS type', 's.created_at AS createdAt'])
       .where('s.user_id = :userId', { userId: user.id })
       .andWhere('s.phase = :phase', { phase: SubmissionPhase.FINISHED })
       .andWhere('s.moves > 0')
@@ -338,7 +338,7 @@ export class ProfileService {
       )
       .orderBy('s.created_at', 'ASC')
       .addOrderBy('s.id', 'ASC')
-      .getRawMany<{ moves: number; type: CompetitionType }>()
+      .getRawMany<{ moves: number; type: CompetitionType; createdAt: Date }>()
   }
 
   async getUserJoinedEndlesses(user: Users) {

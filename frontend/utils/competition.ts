@@ -12,9 +12,10 @@ import {
   competitionPath as sharedCompetitionPath,
   submissionLink as sharedSubmissionLink,
   totalMeanWithDNF,
+  trimmedAverageWithDNF,
 } from '@333fm/utils'
 
-export { aoN, aoNWithDNF, DNF, DNS, formatResult, moNWithDNF, totalMeanWithDNF }
+export { aoN, aoNWithDNF, DNF, DNS, formatResult, moNWithDNF, totalMeanWithDNF, trimmedAverageWithDNF }
 
 export interface Time {
   createdAt: string
