@@ -574,7 +574,7 @@ export class AnalysisService {
   async getReports(options: IPaginationOptions) {
     const result = await paginate(this.reportsRepository, options, {
       order: { createdAt: 'DESC' },
-      relations: { user: true, submission: { competition: true, scramble: true } },
+      relations: { user: true, submission: { competition: { user: true }, scramble: true } },
     })
     const ids = [...new Set(result.items.map(r => r.submissionId))]
     const analyses = ids.length ? await this.analysesRepository.findBy({ submissionId: In(ids) }) : []
