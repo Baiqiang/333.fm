@@ -35,7 +35,7 @@ export class BotService {
   async getOrGenerateToken(user: any) {
     let botToken = await this.botTokensRepository.findOne({
       where: {
-        user,
+        userId: user.id,
         status: TokenStatus.Active,
       },
     })
