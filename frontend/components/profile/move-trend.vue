@@ -26,6 +26,8 @@ const chartSettings = useLocalStorage('profile.moveTrend.chartSettings', {
   attemptStartIndex: 1,
   attemptEndIndex: null as number | null,
   fillCounts: true,
+  yMin: null as number | null,
+  yMax: null as number | null,
 }, {
   initOnMounted: true,
   mergeDefaults: true,
@@ -200,6 +202,7 @@ const stats = computed(() => {
     return {
       index: i + 1,
       date: item.date,
+      type: item.type,
       moves: item.moves,
       mo3: moNWithDNF(prefix, 3),
       ao5: trimmedAverageWithDNF(prefix.slice(-5), 5, ao5Trim),
@@ -239,20 +242,73 @@ function setDataRange(event: Payload) {
   dataRange.end = Math.ceil(Number(batch.end ?? 100) / 100 * length)
 }
 
+const fileName = computed(() => `${localeName(props.user.name, locale.value)}-${t('profile.moveTrend.title')}`)
+
 const toolbox = computed(() => ({
   feature: {
     saveAsImage: {
-      name: `${localeName(props.user.name, locale.value)}-${t('profile.moveTrend.title')}.png`,
+      name: `${fileName.value}.png`,
       title: t('common.saveAsImage'),
     },
   },
 }))
 
+function csvValue(value: number, precision = 0) {
+  return Number.isNaN(value) ? '' : formatResult(value, precision)
+}
+
+function exportCsv() {
+  const header = ['#', 'Date', 'Type', 'Moves', 'Mo3', 'Ao5', 'Ao12', 'Mean']
+  const rows = stats.value.results.map(r => [
+    r.index,
+    r.date,
+    typeKey(r.type),
+    csvValue(r.moves),
+    csvValue(r.mo3, 2),
+    csvValue(r.ao5, 2),
+    csvValue(r.ao12, 2),
+    csvValue(r.mean, 2),
+  ])
+  const csv = [header, ...rows].map(row => row.join(',')).join('\r\n')
+  // BOM so Excel detects UTF-8.
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${fileName.value}.csv`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
+
+const lineToolbox = computed(() => ({
+  feature: {
+    ...toolbox.value.feature,
+    myExportCsv: {
+      show: true,
+      title: t('common.exportCsv'),
+      icon: 'path://M12 3v12m0 0l-5-5m5 5l5-5M4 17v3h16v-3',
+      onclick: exportCsv,
+    },
+  },
+}))
+
+function yBound(value: number | string | null) {
+  return value === null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)
+}
+
 const lineOptions = computed<ECOption>(() => {
   const { results } = stats.value
   const chartMoves = results.map(r => r.moves).filter(m => m !== DNF)
-  const minMove = chartMoves.length ? Math.min(...chartMoves) / 100 - 1 : 0
-  const maxMove = chartMoves.length ? Math.max(...chartMoves) / 100 + 1 : 1
+  const best = chartMoves.length ? Math.min(...chartMoves) / 100 : 0
+  const worst = chartMoves.length ? Math.max(...chartMoves) / 100 : 0
+  const yMin = yBound(chartSettings.value.yMin)
+  const yMax = yBound(chartSettings.value.yMax)
+  const minMove = yMin ?? (chartMoves.length ? best - 1 : 0)
+  const maxMove = yMax ?? (chartMoves.length ? worst + 1 : 1)
+  // Mark points are not clipped by the grid, so drop ones outside the custom range.
+  const markPoints = [
+    ...(yMax == null || worst <= yMax ? [{ name: 'Worst', type: 'max' as const, itemStyle: { color: 'red' } }] : []),
+    ...(yMin == null || best >= yMin ? [{ name: 'Best', type: 'min' as const, itemStyle: { color: 'green' } }] : []),
+  ]
   return {
     title: {
       text: title.value,
@@ -269,7 +325,7 @@ const lineOptions = computed<ECOption>(() => {
         return [result ? `#${result.index} ${result.date}` : '', ...lines].join('<br>')
       },
     },
-    toolbox: toolbox.value,
+    toolbox: lineToolbox.value,
     dataZoom: [
       { type: 'inside', xAxisIndex: [0] },
       { type: 'slider', xAxisIndex: [0], bottom: '7%', textStyle: { color: chartTextColor.value } },
@@ -306,12 +362,7 @@ const lineOptions = computed<ECOption>(() => {
         showSymbol: false,
         type: 'line',
         data: results.map(r => toChartValue(r.moves)),
-        markPoint: {
-          data: [
-            { name: 'Worst', type: 'max', itemStyle: { color: 'red' } },
-            { name: 'Best', type: 'min', itemStyle: { color: 'green' } },
-          ],
-        },
+        markPoint: { data: markPoints },
       },
       { name: 'Mo3', showSymbol: false, type: 'line', data: results.map(r => toChartValue(r.mo3, 2)) },
       { name: 'Ao5', showSymbol: false, type: 'line', data: results.map(r => toChartValue(r.ao5, 2)) },
@@ -422,6 +473,24 @@ const barOptions = computed<ECOption>(() => {
           <span class="absolute inset-y-0 right-2 flex items-center text-sm text-gray-500 pointer-events-none">%</span>
         </div>
       </label>
+      <div class="flex items-center gap-2 text-gray-600">
+        <span>{{ $t('result.chartOptions.yRange') }}</span>
+        <input
+          v-model.number="chartSettings.yMin"
+          type="number"
+          min="0"
+          placeholder="auto"
+          class="block w-20 shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+        >
+        <span>~</span>
+        <input
+          v-model.number="chartSettings.yMax"
+          type="number"
+          min="0"
+          placeholder="auto"
+          class="block w-20 shadow-sm border-gray-300 focus:ring-2 focus:border-indigo-300 focus:ring-indigo-200/50"
+        >
+      </div>
     </div>
     <div v-if="chartSettings.expanded" class="mb-4 flex flex-col gap-2 text-sm">
       <div class="flex flex-wrap items-center gap-2">
