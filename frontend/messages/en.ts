@@ -289,6 +289,11 @@ export default {
     if: 'My IF',
     likes: 'Likes',
     favorites: 'Favorites',
+    favoriteNote: {
+      add: 'Add note',
+      edit: 'Edit note',
+      placeholder: 'Write a note for this favorite…',
+    },
     name: 'Name',
     avatar: 'Avatar',
     changeName: 'Change Name',

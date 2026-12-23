@@ -33,6 +33,9 @@ export class UserActivities {
   @Column()
   notify: boolean
 
+  @Column({ length: 500, nullable: true, default: null })
+  note: string | null
+
   @CreateDateColumn()
   createdAt: Date
 

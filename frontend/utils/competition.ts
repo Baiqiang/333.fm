@@ -111,6 +111,7 @@ export interface Submission extends Time {
   liked: boolean
   favorites: number
   favorited: boolean
+  favoriteNote?: string | null
   commentCount: number
 
   viewed: boolean

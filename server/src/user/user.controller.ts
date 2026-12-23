@@ -8,6 +8,7 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -102,6 +103,20 @@ export class UserController {
   @Get('favorites')
   public async favorites(@CurrentUser() user: Users, @Query() paginationOption: PaginationDto) {
     return this.userService.getActivities(user, { favorite: true }, paginationOption)
+  }
+
+  @Post('favorite/:id/note')
+  public async updateFavoriteNote(
+    @CurrentUser() user: Users,
+    @Param('id', ParseIntPipe) id: number,
+    @Body('note') note?: string | null,
+  ) {
+    if (note != null && typeof note !== 'string') throw new BadRequestException()
+    const trimmed = (note ?? '').trim()
+    if (trimmed.length > 500) throw new BadRequestException()
+    const ret = await this.userService.updateFavoriteNote(user, id, trimmed)
+    if (!ret) throw new NotFoundException()
+    return ret
   }
 
   @Get('bot-token')

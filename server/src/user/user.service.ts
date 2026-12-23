@@ -371,8 +371,10 @@ export class UserService {
       .createQueryBuilder('ua')
       .leftJoinAndSelect('ua.submission', 'submission')
       .leftJoinAndSelect('submission.competition', 'competition')
+      .leftJoinAndSelect('competition.user', 'competitionUser')
       .leftJoinAndSelect('submission.scramble', 'scramble')
       .leftJoinAndSelect('submission.user', 'user')
+      .leftJoinAndSelect('submission.attachments', 'attachments')
     const queryBuilder = Submissions.withActivityCounts(qb, 'submission').where(where).orderBy('ua.created_at', 'DESC')
     const data = await paginate<UserActivities>(queryBuilder, options)
     return {
@@ -380,10 +382,23 @@ export class UserService {
         x.submission.hideSolution = false
         x.submission.liked = x.like
         x.submission.favorited = x.favorite
+        if (where.favorite) x.submission.favoriteNote = x.note
         return x.submission
       }),
       meta: data.meta,
     }
+  }
+
+  async updateFavoriteNote(user: Users, submissionId: number, note: string) {
+    const userActivity = await this.userActivitiesRepository.findOneBy({
+      userId: user.id,
+      submissionId,
+      favorite: true,
+    })
+    if (!userActivity) return null
+    userActivity.note = note || null
+    await this.userActivitiesRepository.save(userActivity)
+    return { note: userActivity.note }
   }
 
   async getBotToken(user: Users) {

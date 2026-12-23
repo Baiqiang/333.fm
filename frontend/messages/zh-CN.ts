@@ -289,6 +289,11 @@ export default {
     if: '我的插入',
     likes: '赞过',
     favorites: '收藏',
+    favoriteNote: {
+      add: '添加备注',
+      edit: '修改备注',
+      placeholder: '为这条收藏写点备注…',
+    },
     name: '姓名',
     avatar: '头像',
     changeName: '修改名称',

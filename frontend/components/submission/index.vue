@@ -137,6 +137,7 @@ watch(() => props.expanded, (expanded) => {
       </template>
       <SubmissionMoves :submission="submission" class="text-lg" :chain="chain" :metric="metric" />
     </UserAvatarInfo>
+    <slot name="header" v-bind="submission" />
     <SubmissionInfo
       v-if="submission.competition"
       :submission="submission"

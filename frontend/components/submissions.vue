@@ -159,6 +159,9 @@ const counts = computed(() => {
         <template #extra>
           <slot name="extra" v-bind="submission" />
         </template>
+        <template #header>
+          <slot name="header" v-bind="submission" />
+        </template>
       </Submission>
     </div>
   </div>
