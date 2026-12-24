@@ -1393,6 +1393,10 @@ export default {
     afterDRFree: '{moves} moves after DR, optimal {optimal} breaking DR ({inDR} without breaking)',
     afterRzp: 'DR in {moves} moves after RZP, optimal {optimal}',
     replacement: 'Replaced',
+    insert: {
+      slice: '{slice} slice inserted',
+      blockyfish: '{slice} slice solved with a blockyfish',
+    },
     optimalSolutions: 'Optimal solutions',
     allSolutions: 'All {n} solutions',
     sliceDistinct: 'Slice-equivalent solutions merged',

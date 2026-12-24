@@ -1,5 +1,14 @@
 export type AnalysisStepKind = 'seo' | 'drx' | 'htrx' | 'eo' | 'rzp' | 'dr' | 'htr' | 'finish' | 'other'
 
+/** How the solution solves a slice left by the skeleton. */
+export interface AnalysisInsert {
+  /** One slice, or both of a double slice when their moves can't be told apart. */
+  slices: string[]
+  /** Moves added to the solution, negative when more cancel than are inserted. */
+  moves: number
+  method: 'slice' | 'blockyfish'
+}
+
 export interface AnalysisStep {
   kind: AnalysisStepKind
   normal: string
@@ -13,6 +22,8 @@ export interface AnalysisStep {
   detail?: string
   /** Finish step that leaves pieces for insertions (e.g. L3E). */
   unsolved?: boolean
+  /** Last step, leaving slices: how the submitted solution solves each, in order. */
+  inserts?: AnalysisInsert[]
 }
 
 export interface SubmissionAnalysis {
@@ -146,6 +157,26 @@ export function slicesOffDR(slices: string[], drAxis: string | null) {
 }
 
 export const OFF_DR_SLICE_CLASS = 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'
+
+const SECOND_OFF_DR_SLICE_CLASS = 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200'
+
+/** Inserts of a step with the total after each, colored by slice: the DR slice, then the other ones. */
+export function analysisInserts(step: AnalysisStep, drAxis: string | null) {
+  let { total } = step
+  let offDR = 0
+  return (step.inserts ?? []).map((insert) => {
+    total += insert.moves
+    return {
+      ...insert,
+      name: insert.slices.join('+'),
+      count: `${insert.moves < 0 ? '' : '+'}${insert.moves}`,
+      total,
+      class: !slicesOffDR(insert.slices, drAxis)
+        ? ANALYSIS_STEP_CLASSES.finish
+        : offDR++ ? SECOND_OFF_DR_SLICE_CLASS : OFF_DR_SLICE_CLASS,
+    }
+  })
+}
 
 function quoteFilterValue(value: string) {
   return /\s/.test(value) ? `"${value}"` : value

@@ -41,6 +41,11 @@ async function changeFilter(resolved: string | undefined) {
   await fetchData()
 }
 
+/** Endless and reconstruction names already carry the level or round. */
+function showsScrambleNumber({ type }: Competition) {
+  return type !== CompetitionType.ENDLESS && type !== CompetitionType.WCA_RECONSTRUCTION
+}
+
 const reanalyzing = ref(new Set<number>())
 async function reanalyze(report: AnalysisReport) {
   const id = report.submissionId
@@ -101,15 +106,34 @@ async function toggleResolved(report: AnalysisReport) {
     </div>
     <div class="space-y-3">
       <div v-for="report in reports" :key="report.id" class="bg-white shadow-md p-3 text-sm" :class="{ 'opacity-60': report.resolved }">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-500">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <CompetitionName
+            :competition="report.submission.competition"
+            :scramble="report.submission.scramble"
+            :submission="report.submission"
+            class="text-base font-bold"
+          >
+            <template v-if="showsScrambleNumber(report.submission.competition)">
+              - {{ $t('weekly.scramble', { number: report.submission.scramble.number }) }}
+            </template>
+          </CompetitionName>
           <NuxtLink
             :to="submissionLink(report.submission.competition, report.submission.scramble, report.submission)"
             class="font-mono text-blue-500"
           >
             #{{ report.submissionId }}
           </NuxtLink>
-          <span>{{ competitionName(report.submission.competition, report.submission.scramble) }}</span>
-          <span>{{ $t('admin.analysisReport.reporter') }}: {{ report.user.name }}</span>
+          <UserAvatarName :user="report.submission.user" />
+          <SubmissionMoves :submission="report.submission" :metric="competitionMetric(report.submission.competition)" class="text-base" />
+          <DateTime :value="report.submission.createdAt" class="text-gray-500" />
+        </div>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-500">
+          <span class="inline-flex gap-1">
+            {{ $t('admin.analysisReport.reporter') }}:
+            <NuxtLink :to="`/profile/${userId(report.user)}`" class="text-blue-500">
+              <UserName :user="report.user" />
+            </NuxtLink>
+          </span>
           <DateTime :value="report.createdAt" />
           <span v-if="report.analysis" :class="{ 'text-green-600': report.analysis.parserVersion > report.parserVersion }">
             {{ $t('admin.analysisReport.version', { reported: report.parserVersion, current: report.analysis.parserVersion }) }}
@@ -140,9 +164,16 @@ async function toggleResolved(report: AnalysisReport) {
         <div v-if="report.note" class="mt-1 text-orange-600 whitespace-pre-wrap">
           {{ report.note }}
         </div>
-        <Sequence :sequence="report.submission.scramble.scramble" :source="report.submission.scramble.scramble" class="mt-1 text-gray-500" />
-        <div class="mt-1 font-mono">
-          {{ report.submission.solution }}
+        <div class="mt-1 text-gray-400">
+          {{ $t('if.scramble.label') }}
+        </div>
+        <Sequence :sequence="report.submission.scramble.scramble" :source="report.submission.scramble.scramble" />
+        <div class="mt-1 text-gray-400">
+          {{ $t('weekly.solution.label') }}
+        </div>
+        <Sequence :sequence="report.submission.solution" :source="report.submission.solution" class="font-mono" />
+        <div v-if="report.analysis && (competitionMetric(report.submission.competition) ?? 'HTM') !== 'HTM'" class="text-xs text-gray-400">
+          {{ $t('funChallenge.analysisHtmNote') }}
         </div>
         <SubmissionStepAnalysis v-if="report.analysis" :analysis="report.analysis" />
         <Sequence v-if="report.submission.comment" :sequence="report.submission.comment" class="bg-gray-200 dark:bg-gray-800 font-mono" />

@@ -79,7 +79,7 @@ const switches = computed(() => {
 })
 const steps = computed(() => props.analysis.steps.map((step) => {
   const slices = leftSlices(step.detail)
-  return { ...step, optimal: optimalOf(step), slices, offDR: !!slices && slicesOffDR(slices, props.analysis.drAxis) }
+  return { ...step, optimal: optimalOf(step), slices, offDR: !!slices && slicesOffDR(slices, props.analysis.drAxis), inserted: analysisInserts(step, props.analysis.drAxis) }
 }))
 const chips = computed(() => props.analysis.outcome === 'block-building' ? steps.value.filter(s => s.kind === 'eo') : steps.value)
 const solutions = computed(() => {
@@ -111,20 +111,30 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
       >
         {{ $t('analysis.outcomes.block-building') }}
       </NuxtLink>
-      <span
-        v-for="(step, i) in chips"
-        :key="i"
-        class="px-1.5 py-0.5 font-medium"
-        :class="step.offDR ? OFF_DR_SLICE_CLASS : ANALYSIS_STEP_CLASSES[step.kind]"
-        :title="step.label"
-      >
-        {{ step.kind === 'finish' && step.detail ? step.detail : [$t(`analysis.steps.${step.kind}`), step.detail].filter(Boolean).join(' ') }}
-        {{ step.moves }}<span class="opacity-60">{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }}</span>
-        <template v-if="step.optimal">
-          <Icon v-if="step.optimal.matched" name="heroicons:check-16-solid" class="text-green-600 align-[-2px]" size="12" />
-          <span v-else class="text-orange-600 dark:text-orange-400">({{ $t('analysis.optimal', { n: step.optimal.optimal }) }})</span>
-        </template>
-      </span>
+      <template v-for="(step, i) in chips" :key="i">
+        <span
+          class="px-1.5 py-0.5 font-medium"
+          :class="step.offDR ? OFF_DR_SLICE_CLASS : ANALYSIS_STEP_CLASSES[step.kind]"
+          :title="step.label"
+        >
+          {{ step.kind === 'finish' && step.detail ? step.detail : [$t(`analysis.steps.${step.kind}`), step.detail].filter(Boolean).join(' ') }}
+          {{ step.moves }}<span class="opacity-60">{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }}</span>
+          <template v-if="step.optimal">
+            <Icon v-if="step.optimal.matched" name="heroicons:check-16-solid" class="text-green-600 align-[-2px]" size="12" />
+            <span v-else class="text-orange-600 dark:text-orange-400">({{ $t('analysis.optimal', { n: step.optimal.optimal }) }})</span>
+          </template>
+        </span>
+        <span
+          v-for="insert in step.inserted"
+          :key="insert.name"
+          class="px-1.5 py-0.5 font-medium"
+          :class="insert.class"
+          :title="$t(`analysis.insert.${insert.method}`, { slice: insert.name })"
+        >
+          {{ insert.name }} {{ insert.count }}<span class="opacity-60">/{{ insert.total }}</span>
+          <template v-if="insert.method === 'blockyfish'"> blockyfish</template>
+        </span>
+      </template>
       <NuxtLink
         v-if="analysis.trigger && analysis.triggerKey"
         :to="analysisSearchLink('trigger', analysis.triggerKey)"
@@ -196,6 +206,10 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
         <div v-for="(step, i) in steps" :key="i" class="font-mono">
           {{ formatAnalysisMoves(step.normal, step.inverse) }}
           <span class="text-gray-400">//{{ step.unsolved ? step.detail ?? '' : `${step.kind === 'dr' && analysis.outcome === 'dr-merged' ? analysisStepComment('htr', null) : analysisStepComment(step.kind, step.kind === 'eo' ? analysis.eoAxis : analysis.drAxis)}${step.detail ? ` ${step.detail}` : ''}` }} ({{ step.moves }}{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }})</span>
+          <div v-for="insert in step.inserted" :key="insert.name">
+            <span class="px-1 font-sans" :class="insert.class">{{ $t(`analysis.insert.${insert.method}`, { slice: insert.name }) }}</span>
+            <span class="text-gray-400"> ({{ insert.count }}/{{ insert.total }})</span>
+          </div>
         </div>
         <div v-for="(r, i) in analysis.replacements ?? []" :key="`r${i}`" class="font-mono text-gray-600 dark:text-gray-400">
           <span class="font-sans">{{ $t('analysis.replacement') }}</span> [{{ r.from }}] → {{ r.to }}

@@ -2,6 +2,8 @@ import { Algorithm, Cube } from 'insertionfinder'
 
 import { type CubeAxis, describeDRCube, drCornerSubset } from './dr'
 import { htrSubsetOf } from './htr-subset'
+import type { Slice } from './leave-slice'
+import { differsBySlices, type SliceInsert, sliceInserts } from './slice-insertion'
 
 /**
  * Skeleton recognition: split a submission comment into `moves // label` lines, replay them on the
@@ -89,6 +91,8 @@ export interface SkeletonStep {
   cancelled?: number
   /** Slice EO step: slice and orientation axis, e.g. `E/FB`; unsolved finish: pieces left, e.g. `L3E`. */
   detail?: string
+  /** Last step, leaving slices (`LS`, `DS`): how the submitted solution solves each. */
+  inserts?: SliceInsert[]
 }
 
 export interface SkeletonTrigger {
@@ -1522,7 +1526,7 @@ function invertMoves(moves: string[]): string[] {
 
 /**
  * Totals after cancellation between steps; `cancelled` counts the moves a step cancels with earlier ones.
- * The solution is `normal inverse⁻¹`, so once solved, or at a finish ending the skeleton with pieces left (`LS`, `L3E`),
+ * The solution is `normal inverse⁻¹`, so once solved, or at a finish ending the skeleton with pieces left (`LS`, `L3E`) or slices inserted later,
  * the end of the normal moves cancels with the inverse.
  */
 function applyCancellation(steps: SkeletonStep[]) {
@@ -1532,7 +1536,7 @@ function applyCancellation(steps: SkeletonStep[]) {
   for (const [i, step] of steps.entries()) {
     normal.push(...step.normal)
     inverse.push(...step.inverse)
-    const next = step.stage === SkeletonStage.SOLVED || (step.kind === 'finish' && i === steps.length - 1)
+    const next = step.stage === SkeletonStage.SOLVED || ((step.kind === 'finish' || step.inserts) && i === steps.length - 1)
       ? cancelledLength([...normal, ...invertMoves(inverse)])
       : cancelledLength(normal) + cancelledLength(inverse)
     const cancelled = total + step.moves - next
@@ -1757,11 +1761,11 @@ function trimEOTail(scramble: string, block: SkeletonBlock): SkeletonBlock | nul
 }
 
 const MAX_LEFT_PIECES = 5
-const SLICE_EDGES: [string, number[]][] = [['M', [0, 2, 4, 6]], ['E', [8, 9, 10, 11]], ['S', [1, 3, 5, 7]]]
+const SLICE_EDGES: [Slice, number[]][] = [['M', [0, 2, 4, 6]], ['E', [8, 9, 10, 11]], ['S', [1, 3, 5, 7]]]
 
 /** Slices with unsolved edges, null unless each is a 3-cycle or two swaps of unflipped edges within the slice. */
-function unsolvedSlices(rawEdges: number[]): string[] | null {
-  const slices: string[] = []
+function unsolvedSlices(rawEdges: number[]): Slice[] | null {
+  const slices: Slice[] = []
   for (const [slice, pieces] of SLICE_EDGES) {
     const targets = pieces.map(p => rawEdges[p])
     if (targets.some(e => e & 1 || !pieces.includes(e >> 1)))
@@ -1777,6 +1781,90 @@ function unsolvedSlices(rawEdges: number[]): string[] | null {
   return slices
 }
 
+/** The one or two slices a skeleton leaves with everything else solved, null for any other state. */
+function slicesLeft(scramble: string, skeleton: string): Slice[] | null {
+  const cube = skeletonCube(scramble, skeleton)?.getBestPlacement()
+  const slices = cube && !cube.getCornerStatus().length ? unsolvedSlices(cube.getRawEdges()) : null
+  return slices?.length === 1 || slices?.length === 2 ? slices : null
+}
+
+/** How the solution solves the slices left by the skeleton, null when the skeleton leaves anything else. */
+function insertsOf(scramble: string, lines: SkeletonLine[], solution: readonly string[], drAxis: CubeAxis | null): SliceInsert[] | null {
+  const slices = slicesLeft(scramble, skeletonText(lines))
+  if (!slices)
+    return null
+  const inverse = lines.flatMap(l => l.inverse)
+  // Seen from the inverse side the skeleton ends on, like the slices left above.
+  const left = (moves: string[]) => slicesLeft(scramble, joinSkeleton([...moves, ...inverse], inverse))
+  return sliceInserts(linearSkeleton(lines), solution, slices, drAxis, left)
+}
+
+/** The skeleton as one sequence of moves: the normal moves, then the inverse moves undone. */
+function linearSkeleton(lines: SkeletonLine[]): string[] {
+  return [...lines.flatMap(l => l.normal), ...invertMoves(lines.flatMap(l => l.inverse))]
+}
+
+const MAX_TURNED_LINE = 6
+
+/** Same line with moves on the opposite faces or, for quarter turns, in the other direction; the closest ones first. */
+function turnedLines(line: SkeletonLine): SkeletonLine[] {
+  const written = orderedMoves(line)
+  if (!written || written.length > MAX_TURNED_LINE)
+    return []
+  const options = written.map(({ move }) => {
+    const faces = [move[0], FACE_NAMES[FACE_NAMES.indexOf(move[0]) ^ 1]]
+    return faces.flatMap(f => (isQuarterTurn(move) ? [f, `${f}'`] : [`${f}2`]))
+  })
+  const changes = (moves: string[]) => moves.filter((m, i) => m !== written[i].move).length
+  return options
+    .reduce<string[][]>((all, o) => all.flatMap(x => o.map(m => [...x, m])), [[]])
+    .sort((a, b) => changes(a) - changes(b))
+    .map((moves) => {
+      const turned = moves.map((move, i) => ({ move, side: written[i].side }))
+      const on = (side: SkeletonSide) => turned.filter(m => m.side === side).map(m => m.move)
+      return { ...line, moves: movesText(turned), normal: on('normal'), inverse: on('inverse') }
+    })
+}
+
+/**
+ * Reading of a comment with `[]->` replacements that only insert slice moves (or a blockyfish) into a skeleton leaving
+ * slices: the skeleton as written before them. When its DR line was typed for another orientation, so that the moves
+ * replaced later don't fit the solution, the line is corrected (`repaired`).
+ */
+function insertedSliceReading(
+  scramble: Algorithm,
+  scrambleText: string,
+  main: SkeletonBlock,
+  blocks: SkeletonBlock[],
+  solution: readonly string[],
+): { block: SkeletonBlock, repaired: boolean } | null {
+  const prefixes = blocks
+    .filter(b => !b.replacements?.length)
+    .flatMap(b => b.lines.map((_, i) => blockOf(b.lines.slice(0, i + 1), b.inverted)).reverse())
+    .filter(b => b.lines.length > 1 && DR_OUTCOMES.includes(outcomeOf(b)) && monotonic(b) && !b.mismatches.length)
+  for (const block of prefixes) {
+    if (insertsOf(scrambleText, block.lines, solution, null))
+      return { block, repaired: false }
+  }
+  // The skeleton with the replacements applied already leaves slices: they changed an earlier step.
+  if (insertsOf(scrambleText, main.lines, solution, null))
+    return null
+  for (const block of prefixes) {
+    const dr = block.firstAt[SkeletonStage.DR]!
+    if (dr === block.lines.length - 1 || block.lines[block.lines.length - 1].stage < SkeletonStage.HTR)
+      continue
+    for (const turned of turnedLines(block.lines[dr])) {
+      const lines = block.lines.map((l, i) => (i === dr ? turned : l))
+      if (!differsBySlices(linearSkeleton(lines), solution) || !insertsOf(scrambleText, lines, solution, null))
+        continue
+      const replayed = replayBlock(scramble, lines, false)
+      if (replayed && !replayed.mismatches.length && replayed.lines.every((l, i) => l.stage === block.lines[i].stage))
+        return { block: { ...replayed, inverted: block.inverted }, repaired: true }
+    }
+  }
+  return null
+}
+
 /**
  * Pieces a skeleton leaves: `LS (M)` when corners are solved and the unsolved edges form a 3-cycle or two swaps within
  * one slice (centers may be off), `DS (E+S)` when they do so within each of two slices, otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
@@ -1789,8 +1877,8 @@ function leftPieces(scramble: string, skeleton: string): string | null {
   const cube = state.getBestPlacement()
   const edgeStatus = cube.getEdgeStatus()
   const edgeShape = edgeStatus.every(e => !e.flip) ? edgeStatus.map(e => e.length).sort().join() : ''
-  const slices = cube.getCornerStatus().length ? null : unsolvedSlices(cube.getRawEdges())
-  if (slices?.length === 1 || slices?.length === 2)
+  const slices = slicesLeft(scramble, skeleton)
+  if (slices)
     return `${slices.length === 1 ? 'LS' : 'DS'} (${slices.join('+')})`
   if (cube.getCenterCycles() > 0)
     return null
@@ -1998,6 +2086,14 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
     else
       main = pickMain([written, ...defined.filter(b => definedInside(comment, b))], solutionMoves)
   }
+  if (main?.replacements?.length && solutionMoves) {
+    const inserted = insertedSliceReading(s, scramble, main, blocks, solutionMoves)
+    if (inserted) {
+      main = inserted.block
+      if (inserted.repaired)
+        repairedBlocks.add(main)
+    }
+  }
   const repaired = !!main && repairedBlocks.has(main)
   if (main) {
     main = splitEOBySide(scramble, main) ?? main
@@ -2094,6 +2190,11 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
     const last = finishStep.lines[finishStep.lines.length - 1]
     finishStep.detail = leftPieces(scramble, skeletonText(lines.slice(0, last + 1))) ?? undefined
   }
+  // The line reaching HTR or DR may leave the slices itself, without a finish step.
+  const lastStep = steps[steps.length - 1]
+  const inserts = solutionMoves && hasDR ? insertsOf(scramble, lines, solutionMoves, drAxis) : null
+  if (inserts)
+    lastStep.inserts = inserts
   applyCancellation(steps)
 
   return {

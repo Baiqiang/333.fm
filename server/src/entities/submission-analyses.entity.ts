@@ -2,6 +2,14 @@ import { Column, Entity, Index, JoinColumn, OneToOne, PrimaryColumn, UpdateDateC
 
 import { Submissions } from './submissions.entity'
 
+export interface AnalysisInsert {
+  /** One slice, or both of a double slice when their moves can't be told apart. */
+  slices: ('M' | 'E' | 'S')[]
+  /** Moves added to the solution, negative when more cancel than are inserted. */
+  moves: number
+  method: 'slice' | 'blockyfish'
+}
+
 export interface AnalysisStep {
   kind: 'seo' | 'drx' | 'htrx' | 'eo' | 'rzp' | 'dr' | 'htr' | 'finish' | 'other'
   normal: string
@@ -16,6 +24,8 @@ export interface AnalysisStep {
   detail?: string
   /** Finish step that leaves pieces for insertions (e.g. L3E). */
   unsolved?: boolean
+  /** Last step, leaving slices: how the submitted solution solves each, in order. */
+  inserts?: AnalysisInsert[]
 }
 
 export interface AnalysisTrigger {

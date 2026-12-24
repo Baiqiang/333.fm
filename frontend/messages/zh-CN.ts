@@ -1393,6 +1393,10 @@ export default {
     afterDRFree: 'DR 之后 {moves} 步，最优 {optimal} 步（break DR；不 break 最优 {inDR} 步）',
     afterRzp: 'RZP 之后 {moves} 步完成 DR，最优 {optimal} 步',
     replacement: '替换',
+    insert: {
+      slice: '插入 {slice} slice',
+      blockyfish: '用 blockyfish 解 {slice} slice',
+    },
     optimalSolutions: '最优解',
     allSolutions: '查看全部 {n} 种',
     sliceDistinct: '已按 slice 等价去重',

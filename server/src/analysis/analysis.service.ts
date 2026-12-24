@@ -33,7 +33,7 @@ import { solveEODR } from '@/utils/eo-dr'
 import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 25
+export const ANALYSIS_VERSION = 26
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
@@ -210,6 +210,7 @@ export class AnalysisService {
         ...(s.detail ? { detail: s.detail } : {}),
         ...(s.cancelled ? { cancelled: s.cancelled } : {}),
         ...(s.kind === 'finish' && s.stage !== SkeletonStage.SOLVED ? { unsolved: true } : {}),
+        ...(s.inserts ? { inserts: s.inserts } : {}),
       })),
     })
     if (a.drAxis) await this.addOptimals(entity, scramble, a, { drAxis: a.drAxis, eoAxis: a.eoAxis }, options)
@@ -603,7 +604,7 @@ export class AnalysisService {
     const result = await paginate(this.reportsRepository, options, {
       where: { resolved },
       order: { resolved: 'ASC', createdAt: 'DESC' },
-      relations: { user: true, submission: { competition: { user: true }, scramble: true } },
+      relations: { user: true, submission: { competition: { user: true }, scramble: true, user: true } },
     })
     const ids = [...new Set(result.items.map(r => r.submissionId))]
     const analyses = ids.length ? await this.analysesRepository.findBy({ submissionId: In(ids) }) : []
