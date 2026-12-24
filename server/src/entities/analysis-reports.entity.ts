@@ -39,6 +39,10 @@ export class AnalysisReports {
   @Column({ length: 500, default: '' })
   note: string
 
+  /** Marked by an admin; reporting again reopens it. */
+  @Column({ default: false })
+  resolved: boolean
+
   @CreateDateColumn()
   @Index()
   createdAt: Date

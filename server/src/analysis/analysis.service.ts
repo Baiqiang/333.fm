@@ -24,6 +24,7 @@ import { In, Repository } from 'typeorm'
 import { AnalysisReports } from '@/entities/analysis-reports.entity'
 import { CompetitionStatus, CompetitionSubType, CompetitionType } from '@/entities/competitions.entity'
 import { DRTriggers } from '@/entities/dr-triggers.entity'
+import { Notifications, NotificationType } from '@/entities/notifications.entity'
 import { SubmissionAnalyses } from '@/entities/submission-analyses.entity'
 import { SubmissionPhase, Submissions } from '@/entities/submissions.entity'
 import { Users } from '@/entities/users.entity'
@@ -32,10 +33,13 @@ import { solveEODR } from '@/utils/eo-dr'
 import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 24
+export const ANALYSIS_VERSION = 25
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
+
+/** The user notified of new analysis reports. */
+const REPORT_NOTIFY_USER_ID = 1
 
 const SKIPPED_OUTCOMES = ['no-moves', 'no-stage']
 const TRIGGER_KEY_LENGTH = 64
@@ -106,6 +110,8 @@ export class AnalysisService {
     private readonly drTriggersRepository: Repository<DRTriggers>,
     @InjectRepository(AnalysisReports)
     private readonly reportsRepository: Repository<AnalysisReports>,
+    @InjectRepository(Notifications)
+    private readonly notificationsRepository: Repository<Notifications>,
     @InjectQueue('analysis')
     private readonly queue: Queue<AnalysisJob>,
   ) {}
@@ -419,9 +425,10 @@ export class AnalysisService {
         SELECT a2.submission_id id, SUM(j.moves) moves
         FROM submission_analyses a2,
           JSON_TABLE(a2.steps, '$[*]' COLUMNS (kind VARCHAR(8) PATH '$.kind', moves INT PATH '$.moves')) j
-        WHERE j.kind IN ('rzp', 'dr') GROUP BY a2.submission_id
+        WHERE j.kind IN ('rzp', 'drx', 'dr') GROUP BY a2.submission_id
       ) r ON r.id = a.submission_id`
-    const drGap = 'r.moves - a.optimal_eo_dr'
+    // A DR written together with HTR has no DR move count of its own.
+    const drGap = `CASE WHEN a.outcome <> 'dr-merged' THEN r.moves - a.optimal_eo_dr END`
     const afterDrGap = `CASE WHEN a.outcome <> 'dr-merged'
       THEN a.final_moves - a.dr_moves - COALESCE(a.optimal_dr_finish_free, a.optimal_dr_finish) END`
     const params = [
@@ -559,7 +566,7 @@ export class AnalysisService {
     return visible
   }
 
-  /** Report the analysis of a submission the user can see as inaccurate; reporting again updates the note. */
+  /** Report the analysis of a submission the user can see as inaccurate; reporting again updates the note and reopens it. */
   async report(submissionId: number, user: Users, note = '') {
     const [analysis] = await this.getAnalyses([submissionId], user)
     if (!analysis) throw new NotFoundException()
@@ -568,12 +575,34 @@ export class AnalysisService {
       this.reportsRepository.create({ submissionId, userId: user.id })
     report.parserVersion = analysis.parserVersion
     report.note = note.trim()
+    report.resolved = false
     await this.reportsRepository.save(report)
+    await this.createReportNotification(user, submissionId)
   }
 
-  async getReports(options: IPaginationOptions) {
+  private async createReportNotification(sourceUser: Users, submissionId: number) {
+    if (sourceUser.id === REPORT_NOTIFY_USER_ID) return
+
+    const notification = new Notifications()
+    notification.type = NotificationType.ANALYSIS_REPORT
+    notification.userId = REPORT_NOTIFY_USER_ID
+    notification.sourceUserId = sourceUser.id
+    notification.submissionId = submissionId
+    await this.notificationsRepository.save(notification)
+  }
+
+  async resolveReport(id: number, resolved: boolean) {
+    const report = await this.reportsRepository.findOneBy({ id })
+    if (!report) throw new NotFoundException()
+    report.resolved = resolved
+    await this.reportsRepository.save(report)
+    return { resolved }
+  }
+
+  async getReports(options: IPaginationOptions, resolved?: boolean) {
     const result = await paginate(this.reportsRepository, options, {
-      order: { createdAt: 'DESC' },
+      where: { resolved },
+      order: { resolved: 'ASC', createdAt: 'DESC' },
       relations: { user: true, submission: { competition: { user: true }, scramble: true } },
     })
     const ids = [...new Set(result.items.map(r => r.submissionId))]

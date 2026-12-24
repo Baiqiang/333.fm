@@ -134,9 +134,9 @@ export function analysisStepComment(kind: AnalysisStepKind, axis: string | null)
 
 const SLICE_AXES: Record<string, string> = { M: 'RL', E: 'UD', S: 'FB' }
 
-/** Slice of a `LS (M)` leftover, null for other details. */
+/** Slices of a `LS (M)` or `DS (E+S)` leftover, null for other details. */
 export function leftSlices(detail: string | undefined): string[] | null {
-  const m = detail?.match(/^LS \(([MES])\)$/)
+  const m = detail?.match(/^[LD]S \(([MES](?:\+[MES])?)\)$/)
   return m ? m[1].split('+') : null
 }
 

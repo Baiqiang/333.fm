@@ -553,6 +553,8 @@ function splitLabel(raw: string): [string, string] {
 const SEO_LABEL = /\bs-?eo\b|\bslice[\s-]*eo\b|\bslice[\s-]*edges?[\s-]*(?:eo|(?:mis)?oriented)\b/i
 /** DR-Xs steps before DR: `rzp-Xs`, `DR-2s`, `DR-1s`, `DR-fe`, `pseudo DR`. */
 const DRX_LABEL = /\b(?:dr|rzp)\s*-\s*(?:[1-3x]s|fe)\b|(?:^|\s)-[12]s\b|\bpseudo[\s-]*dr\b/i
+/** `PDR`: a pseudo DR, or a step before DR (partial DR, RZP); `isPseudoDR` tells them apart. */
+const PDR_LABEL = /\bp-?dr\b/i
 /** HTR-Xs steps: `pseudo HTR`, `HTR-2s`. */
 const HTRX_LABEL = /\bhtr\s*-\s*(?:[1-3x]s|fe)\b|\bpseudo[\s-]*htr\b/i
 
@@ -876,7 +878,8 @@ function blockOf(lines: SkeletonLine[], invert: boolean): SkeletonBlock {
         firstAt[s] = i
     }
   })
-  const mismatches = lines.flatMap((l, i) => (l.expected !== null && l.stage < l.expected ? [i] : []))
+  // `PDR 6/10 4b2` names the DR case without claiming that DR is reached.
+  const mismatches = lines.flatMap((l, i) => (l.expected !== null && l.stage < l.expected && !PDR_LABEL.test(l.label) ? [i] : []))
   return { lines, reached: Math.max(...lines.map(l => l.stage)), firstAt, mismatches, inverted: invert }
 }
 
@@ -895,13 +898,34 @@ function bestReplay(scramble: Algorithm, group: RawLine[], replacements: Skeleto
 
 const MIN_RESTATED_LENGTH = 12
 
-/** A long line starting with the moves of the first line: the whole solution written after its skeleton. */
+/** Lines written as one sequence of normal moves: the normal moves, then the inverse moves undone. */
+function linearMoves(lines: RawLine[]): string[] {
+  const alg = parseAlgorithm(closeParens(lines.map(l => l.moves).join(' ')))
+  return alg ? sortParallel(cancelMoves([...alg.twists.map(twistToString), ...invertMoves(alg.inverseTwists.map(twistToString))])) : []
+}
+
+/**
+ * The whole solution written after its skeleton: a long line starting with the moves of the first line, or
+ * repeating the skeleton as one sequence, with moves inserted at one place at most.
+ */
 function restatesSkeleton(group: RawLine[], line: RawLine): boolean {
-  if (group.length < 2 || /[()]/.test(group[0].moves))
+  if (group.length < 2)
+    return false
+  const moves = line.moves.split(' ').filter(t => t !== '(' && t !== ')')
+  if (moves.length < MIN_RESTATED_LENGTH)
     return false
   const first = group[0].moves.split(' ')
-  const moves = line.moves.split(' ').filter(t => t !== '(' && t !== ')')
-  return first.length >= 3 && moves.length >= MIN_RESTATED_LENGTH && first.every((m, i) => moves[i] === m)
+  if (!/[()]/.test(group[0].moves) && first.length >= 3 && first.every((m, i) => moves[i] === m))
+    return true
+  const skeleton = linearMoves(group)
+  const whole = linearMoves([line])
+  if (skeleton.length < MIN_RESTATED_LENGTH || whole.length < skeleton.length)
+    return false
+  let start = 0
+  while (start < skeleton.length && skeleton[start] === whole[start]) start++
+  let end = 0
+  while (end < skeleton.length - start && skeleton[skeleton.length - 1 - end] === whole[whole.length - 1 - end]) end++
+  return start + end === skeleton.length
 }
 
 /** Groups of consecutive move lines; with `acrossBlankLines`, only text lines separate them. */
@@ -1391,13 +1415,28 @@ function htrLineOf(block: SkeletonBlock, dr: number): number | undefined {
   return labeled >= 0 ? labeled : undefined
 }
 
+/** Quarter turns of a slice; the directions don't matter, half turns keep DR. */
+const SLICE_TURNS = ['U D', 'R L', 'F B']
+
+/** Whether one or two slice turns, on either side, bring the state after `lines` to DR. */
+function isPseudoDR(scramble: string, lines: SkeletonLine[]): boolean {
+  const normal = lines.flatMap(l => l.normal)
+  const inverse = lines.flatMap(l => l.inverse)
+  const reachesDR = (onNormal: string[], onInverse: string[]) =>
+    !!skeletonCube(scramble, joinSkeleton([...normal, ...onNormal], [...inverse, ...onInverse]))?.getDominoReductionStatus().length
+  return !reachesDR([], []) && SLICE_TURNS.some(a =>
+    reachesDR([a], []) || reachesDR([], [a])
+    || SLICE_TURNS.some(b => reachesDR([a, b], []) || reachesDR([], [a, b]) || reachesDR([a], [b])))
+}
+
 /** With `seo`, the index of the slice EO line: the lines up to DR are DR-Xs steps instead of EO and RZP. */
-function lineKinds(block: SkeletonBlock, outcome: SkeletonOutcome, seo?: number): SkeletonStepKind[] {
+function lineKinds(scramble: string, block: SkeletonBlock, outcome: SkeletonOutcome, seo?: number): SkeletonStepKind[] {
   const eo = credibleEO(block) ? block.firstAt[SkeletonStage.EO] : undefined
   const hasDR = DR_OUTCOMES.includes(outcome)
   const dr = hasDR ? block.firstAt[SkeletonStage.DR]! : undefined
   const htr = dr !== undefined && outcome !== 'dr-merged' ? htrLineOf(block, dr) : undefined
-  const drx = block.lines.findIndex((l, i) => dr !== undefined && i < dr && DRX_LABEL.test(l.label))
+  const drx = block.lines.findIndex((l, i) => dr !== undefined && i < dr
+    && (DRX_LABEL.test(l.label) || (PDR_LABEL.test(l.label) && isPseudoDR(scramble, block.lines.slice(0, i + 1)))))
   const htrx = block.lines.findIndex((l, i) => dr !== undefined && i !== dr && (htr === undefined || i < htr) && HTRX_LABEL.test(l.label))
   return block.lines.map((l, i) => {
     if (seo !== undefined) {
@@ -1483,16 +1522,17 @@ function invertMoves(moves: string[]): string[] {
 
 /**
  * Totals after cancellation between steps; `cancelled` counts the moves a step cancels with earlier ones.
- * Once solved, the solution is `normal inverse⁻¹`, so the end of the normal moves cancels with the inverse.
+ * The solution is `normal inverse⁻¹`, so once solved, or at a finish ending the skeleton with pieces left (`LS`, `L3E`),
+ * the end of the normal moves cancels with the inverse.
  */
 function applyCancellation(steps: SkeletonStep[]) {
   const normal: string[] = []
   const inverse: string[] = []
   let total = 0
-  for (const step of steps) {
+  for (const [i, step] of steps.entries()) {
     normal.push(...step.normal)
     inverse.push(...step.inverse)
-    const next = step.stage === SkeletonStage.SOLVED
+    const next = step.stage === SkeletonStage.SOLVED || (step.kind === 'finish' && i === steps.length - 1)
       ? cancelledLength([...normal, ...invertMoves(inverse)])
       : cancelledLength(normal) + cancelledLength(inverse)
     const cancelled = total + step.moves - next
@@ -1719,9 +1759,27 @@ function trimEOTail(scramble: string, block: SkeletonBlock): SkeletonBlock | nul
 const MAX_LEFT_PIECES = 5
 const SLICE_EDGES: [string, number[]][] = [['M', [0, 2, 4, 6]], ['E', [8, 9, 10, 11]], ['S', [1, 3, 5, 7]]]
 
+/** Slices with unsolved edges, null unless each is a 3-cycle or two swaps of unflipped edges within the slice. */
+function unsolvedSlices(rawEdges: number[]): string[] | null {
+  const slices: string[] = []
+  for (const [slice, pieces] of SLICE_EDGES) {
+    const targets = pieces.map(p => rawEdges[p])
+    if (targets.some(e => e & 1 || !pieces.includes(e >> 1)))
+      return null
+    const target = (p: number) => rawEdges[p] >> 1
+    const left = pieces.filter(p => target(p) !== p)
+    if (!left.length)
+      continue
+    if (left.length !== 3 && !(left.length === 4 && left.every(p => target(target(p)) === p)))
+      return null
+    slices.push(slice)
+  }
+  return slices
+}
+
 /**
  * Pieces a skeleton leaves: `LS (M)` when corners are solved and the unsolved edges form a 3-cycle or two swaps within
- * one slice (centers may be off), otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
+ * one slice (centers may be off), `DS (E+S)` when they do so within each of two slices, otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
  * `L3C2E`; null with more than 5 corners or edges.
  */
 function leftPieces(scramble: string, skeleton: string): string | null {
@@ -1729,13 +1787,11 @@ function leftPieces(scramble: string, skeleton: string): string | null {
   if (!state)
     return null
   const cube = state.getBestPlacement()
-  const edgesLeft = cube.getRawEdges().flatMap((e, piece) => (e === piece * 2 ? [] : [{ piece, position: e >> 1 }]))
-  const sliceOf = (edge: number) => SLICE_EDGES.find(([, s]) => s.includes(edge))![0]
-  const slices = new Set(edgesLeft.flatMap(e => [sliceOf(e.piece), sliceOf(e.position)]))
   const edgeStatus = cube.getEdgeStatus()
   const edgeShape = edgeStatus.every(e => !e.flip) ? edgeStatus.map(e => e.length).sort().join() : ''
-  if (slices.size === 1 && !cube.getCornerStatus().length && (edgeShape === '3' || edgeShape === '2,2'))
-    return `LS (${[...slices][0]})`
+  const slices = cube.getCornerStatus().length ? null : unsolvedSlices(cube.getRawEdges())
+  if (slices?.length === 1 || slices?.length === 2)
+    return `${slices.length === 1 ? 'LS' : 'DS'} (${slices.join('+')})`
   if (cube.getCenterCycles() > 0)
     return null
   const corners = cube.getCornerStatus().reduce((n, c) => n + c.length, 0)
@@ -1951,7 +2007,7 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
   const lines = main?.lines ?? []
   const hasDR = DR_OUTCOMES.includes(outcome)
   const seo = main ? sliceEO(scramble, main, hasDR ? main.firstAt[SkeletonStage.DR] : undefined) : null
-  const kinds = main ? lineKinds(main, outcome, seo?.index) : []
+  const kinds = main ? lineKinds(scramble, main, outcome, seo?.index) : []
   const steps = main ? buildSteps(main, kinds) : []
   const seoStep = steps.find(x => x.kind === 'seo')
   if (seo?.detail && seoStep)

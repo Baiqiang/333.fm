@@ -7,8 +7,7 @@ import { Role } from '@/auth/enums/role.enum'
 import { JwtAuthGuard } from '@/auth/guards/jwt.guard'
 import { JwtRequiredGuard } from '@/auth/guards/jwt-required.guard'
 import { RolesGuard } from '@/auth/guards/roles.guard'
-import { AnalysisReportDto } from '@/dtos/analysis-report.dto'
-import { PaginationDto } from '@/dtos/pagination.dto'
+import { AnalysisReportDto, AnalysisReportsQueryDto, ResolveAnalysisReportDto } from '@/dtos/analysis-report.dto'
 import { Users } from '@/entities/users.entity'
 
 import { AnalysisService, RADAR_MAX_MOVES, REANALYZE_OPTIONS } from './analysis.service'
@@ -38,9 +37,17 @@ export class AnalysisController {
   @UseGuards(JwtRequiredGuard, RolesGuard)
   @Roles(Role.Admin)
   @ApiBearerAuth()
-  @ApiQuery({ type: PaginationDto })
-  getReports(@Query() { limit, page }: PaginationDto) {
-    return this.analysisService.getReports({ limit, page })
+  @ApiQuery({ type: AnalysisReportsQueryDto })
+  getReports(@Query() { limit, page, resolved }: AnalysisReportsQueryDto) {
+    return this.analysisService.getReports({ limit, page }, resolved)
+  }
+
+  @Post('reports/:id/resolve')
+  @UseGuards(JwtRequiredGuard, RolesGuard)
+  @Roles(Role.Admin)
+  @ApiBearerAuth()
+  resolveReport(@Param('id', ParseIntPipe) id: number, @Body() { resolved }: ResolveAnalysisReportDto) {
+    return this.analysisService.resolveReport(id, resolved)
   }
 
   @Post(':id/reanalyze')

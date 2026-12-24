@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm'
 import { AuthModule } from '@/auth/auth.module'
 import { AnalysisReports } from '@/entities/analysis-reports.entity'
 import { DRTriggers } from '@/entities/dr-triggers.entity'
+import { Notifications } from '@/entities/notifications.entity'
 import { SubmissionAnalyses } from '@/entities/submission-analyses.entity'
 import { Submissions } from '@/entities/submissions.entity'
 
@@ -15,7 +16,7 @@ import { AnalysisSubscriber } from './analysis.subscriber'
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SubmissionAnalyses, Submissions, DRTriggers, AnalysisReports]),
+    TypeOrmModule.forFeature([SubmissionAnalyses, Submissions, DRTriggers, AnalysisReports, Notifications]),
     BullModule.registerQueue({ name: 'analysis' }),
     AuthModule,
   ],

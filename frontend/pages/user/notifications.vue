@@ -64,12 +64,16 @@ function getNotificationText(notification: AppNotification) {
       return t('notification.practiceSubmitted')
     case NotificationType.FOLLOWUP_COMMENT:
       return t('notification.followupCommented')
+    case NotificationType.ANALYSIS_REPORT:
+      return t('notification.analysisReported')
     default:
       return ''
   }
 }
 
 function getNotificationLink(notification: AppNotification) {
+  if (notification.type === NotificationType.ANALYSIS_REPORT)
+    return '/admin/analysis-reports'
   if (notification.submission?.competition) {
     const { competition, scramble } = notification.submission
     return submissionLink(competition, scramble, notification.submission)

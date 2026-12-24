@@ -12,6 +12,7 @@ export enum NotificationType {
   FAVORITE = 'favorite',
   PRACTICE_SUBMISSION = 'practice_submission',
   FOLLOWUP_COMMENT = 'followup_comment',
+  ANALYSIS_REPORT = 'analysis_report',
 }
 
 @Entity()

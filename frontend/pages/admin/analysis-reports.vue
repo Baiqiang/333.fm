@@ -4,6 +4,7 @@ interface AnalysisReport {
   submissionId: number
   parserVersion: number
   note: string
+  resolved: boolean
   createdAt: string
   user: User
   submission: Submission & { competition: Competition, scramble: Scramble }
@@ -17,11 +18,17 @@ useSeoMeta({
 })
 const reports: Ref<AnalysisReport[]> = ref([])
 const meta = usePaginationMeta()
+const FILTERS = [
+  { label: 'all', resolved: undefined },
+  { label: 'unresolved', resolved: 'false' },
+  { label: 'resolved', resolved: 'true' },
+]
 async function fetchData() {
   const { data } = await useApi<Pagination<AnalysisReport>>('/analysis/reports', {
     params: {
       page: route.query.page,
       limit: 20,
+      resolved: route.query.resolved,
     },
   })
   reports.value = data.value?.items ?? []
@@ -29,6 +36,10 @@ async function fetchData() {
     meta.value = data.value.meta
 }
 await fetchData()
+async function changeFilter(resolved: string | undefined) {
+  await navigateTo({ query: { ...route.query, resolved, page: undefined } })
+  await fetchData()
+}
 
 const reanalyzing = ref(new Set<number>())
 async function reanalyze(report: AnalysisReport) {
@@ -48,6 +59,24 @@ async function reanalyze(report: AnalysisReport) {
     reanalyzing.value.delete(id)
   }
 }
+
+const resolving = ref(new Set<number>())
+async function toggleResolved(report: AnalysisReport) {
+  resolving.value.add(report.id)
+  try {
+    const { resolved } = await useClientApi<{ resolved: boolean }>(`/analysis/reports/${report.id}/resolve`, {
+      method: 'POST',
+      body: { resolved: !report.resolved },
+    } as any)
+    report.resolved = resolved
+  }
+  catch (e: any) {
+    alert(e?.data?.message ?? e?.message ?? String(e))
+  }
+  finally {
+    resolving.value.delete(report.id)
+  }
+}
 </script>
 
 <template>
@@ -55,11 +84,23 @@ async function reanalyze(report: AnalysisReport) {
     <Heading1>
       {{ $t('admin.analysisReport.title') }}
     </Heading1>
+    <div class="inline-flex bg-gray-100 p-0.5 text-sm mb-3">
+      <button
+        v-for="filter in FILTERS"
+        :key="filter.label"
+        type="button"
+        class="px-3 py-1 transition-colors"
+        :class="route.query.resolved === filter.resolved ? 'bg-indigo-500 text-white font-medium' : 'text-gray-600 hover:text-gray-900'"
+        @click="changeFilter(filter.resolved)"
+      >
+        {{ $t(`admin.analysisReport.${filter.label}`) }}
+      </button>
+    </div>
     <div v-if="!reports.length" class="text-gray-500">
       {{ $t('admin.analysisReport.empty') }}
     </div>
     <div class="space-y-3">
-      <div v-for="report in reports" :key="report.id" class="bg-white shadow-md p-3 text-sm">
+      <div v-for="report in reports" :key="report.id" class="bg-white shadow-md p-3 text-sm" :class="{ 'opacity-60': report.resolved }">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-500">
           <NuxtLink
             :to="submissionLink(report.submission.competition, report.submission.scramble, report.submission)"
@@ -74,6 +115,10 @@ async function reanalyze(report: AnalysisReport) {
             {{ $t('admin.analysisReport.version', { reported: report.parserVersion, current: report.analysis.parserVersion }) }}
           </span>
           <span v-else>{{ $t('admin.analysisReport.removed') }}</span>
+          <span v-if="report.resolved" class="inline-flex items-center gap-0.5 text-green-600">
+            <Icon name="heroicons:check-circle" size="14" />
+            {{ $t('admin.analysisReport.resolved') }}
+          </span>
           <button
             type="button"
             class="ml-auto px-2 py-0.5 text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 transition-colors"
@@ -82,10 +127,20 @@ async function reanalyze(report: AnalysisReport) {
           >
             {{ reanalyzing.has(report.submissionId) ? $t('admin.analysisReport.reanalyzing') : $t('admin.analysisReport.reanalyze') }}
           </button>
+          <button
+            type="button"
+            class="px-2 py-0.5 text-white disabled:opacity-50 transition-colors"
+            :class="report.resolved ? 'bg-gray-500 hover:bg-gray-600' : 'bg-green-500 hover:bg-green-600'"
+            :disabled="resolving.has(report.id)"
+            @click="toggleResolved(report)"
+          >
+            {{ report.resolved ? $t('admin.analysisReport.reopen') : $t('admin.analysisReport.resolve') }}
+          </button>
         </div>
         <div v-if="report.note" class="mt-1 text-orange-600 whitespace-pre-wrap">
           {{ report.note }}
         </div>
+        <Sequence :sequence="report.submission.scramble.scramble" :source="report.submission.scramble.scramble" class="mt-1 text-gray-500" />
         <div class="mt-1 font-mono">
           {{ report.submission.solution }}
         </div>
