@@ -35,6 +35,13 @@ import { improveSolution } from '@/utils/solution-improvement'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
 export const ANALYSIS_VERSION = 28
+/**
+ * `ANALYSIS_VERSION` at the last change of the optimal solutions (solvers, checkpoints) and of the improvements.
+ * They take nearly all the time of an analysis, so the backfill keeps those stored since then when their input is
+ * the same. Set to the new version when changing how they are computed.
+ */
+const OPTIMALS_VERSION = 28
+const IMPROVEMENT_VERSION = 28
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
@@ -93,6 +100,30 @@ export interface AnalysisJob {
 export interface AnalyzeOptions {
   /** Time limit of the optimal DR finish search, in ms. */
   drFinishTimeLimit?: number
+  /** Keep the stored optimal solutions and improvement when nothing they depend on changed. */
+  reuse?: boolean
+}
+
+const OPTIMAL_COLUMNS = [
+  'drCaseId',
+  'optimalDr',
+  'optimalEoDr',
+  'optimalHtr',
+  'optimalHtrNiss',
+  'optimalHtrFinish',
+  'optimalDrFinish',
+  'optimalDrFinishFree',
+  'optimalSolutions',
+] as const
+
+/** What the optimal solutions depend on, besides the scramble. */
+function optimalsInput(a: SubmissionAnalyses): string {
+  const { outcome, eoAxis, drAxis, drEoAxis, trigger, steps } = a
+  return JSON.stringify([
+    [outcome, eoAxis, drAxis, drEoAxis],
+    trigger && [trigger.moves, trigger.setup, trigger.rzp ?? '', trigger.side],
+    steps.map(s => [s.kind, s.normal, s.inverse]),
+  ])
 }
 
 /** Options of the backfill and manual re-analysis, which can afford a longer search than the queue. */
@@ -136,7 +167,8 @@ export class AnalysisService {
       where: { id: submissionId },
       relations: { scramble: true },
     })
-    const entity = submission ? await this.compute(submission, options) : null
+    const stored = submission && options.reuse ? await this.reusable(submission) : null
+    const entity = submission ? await this.compute(submission, options, stored) : null
     if (!entity) {
       await this.analysesRepository.delete({ submissionId })
       return null
@@ -144,7 +176,18 @@ export class AnalysisService {
     return this.analysesRepository.save(entity)
   }
 
-  private async compute(submission: Submissions, options: AnalyzeOptions): Promise<SubmissionAnalyses | null> {
+  /** The stored analysis, unless the submission or its scramble was edited since. */
+  private async reusable(submission: Submissions): Promise<SubmissionAnalyses | null> {
+    const stored = await this.analysesRepository.findOneBy({ submissionId: submission.id })
+    const edited = [submission.updatedAt, submission.scramble?.updatedAt].some(d => !d || d > stored?.updatedAt)
+    return stored && !edited ? stored : null
+  }
+
+  private async compute(
+    submission: Submissions,
+    options: AnalyzeOptions,
+    stored: SubmissionAnalyses | null = null,
+  ): Promise<SubmissionAnalyses | null> {
     const { scramble } = submission.scramble ?? {}
     if (
       !scramble ||
@@ -203,7 +246,10 @@ export class AnalysisService {
       optimalDrFinishFree: null,
       optimalSolutions: null,
       replacements: a.replacements.length ? a.replacements : null,
-      improvement: improveSolution(scramble, submission.solution),
+      improvement:
+        stored?.parserVersion >= IMPROVEMENT_VERSION
+          ? stored.improvement
+          : improveSolution(scramble, submission.solution),
       steps: a.steps.map(s => ({
         kind: s.kind,
         normal: s.normal.join(' '),
@@ -217,7 +263,15 @@ export class AnalysisService {
         ...(s.inserts ? { inserts: s.inserts } : {}),
       })),
     })
-    if (a.drAxis) await this.addOptimals(entity, scramble, a, { drAxis: a.drAxis, eoAxis: a.eoAxis }, options)
+    if (!a.drAxis) return entity
+    // A missing DR finish may have run out of time.
+    if (
+      stored?.parserVersion >= OPTIMALS_VERSION &&
+      stored.optimalDrFinish !== null &&
+      optimalsInput(stored) === optimalsInput(entity)
+    )
+      Object.assign(entity, Object.fromEntries(OPTIMAL_COLUMNS.map(c => [c, stored[c]])))
+    else await this.addOptimals(entity, scramble, a, { drAxis: a.drAxis, eoAxis: a.eoAxis }, options)
     return entity
   }
 

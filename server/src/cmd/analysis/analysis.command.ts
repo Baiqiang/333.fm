@@ -79,7 +79,10 @@ export class AnalysisCommand extends CommandRunner {
     this.logger.log(`All ${jobs} shards done, exit codes: ${results.join(' ')}`)
   }
 
-  /** Analyze finished, non-DNF submissions with comments that lack a current-version analysis. */
+  /**
+   * Analyze finished, non-DNF submissions with comments that lack a current-version analysis, keeping stored optimal
+   * solutions that still apply. `force` analyzes all of them from scratch.
+   */
   private async backfill(force: boolean, shard?: string) {
     const [index, count] = shard ? shard.split('/').map(Number) : [0, 1]
     const tag = shard ? `[${shard}] ` : ''
@@ -100,7 +103,7 @@ export class AnalysisCommand extends CommandRunner {
       lastId = rows[rows.length - 1].id
       for (const { id } of rows) {
         try {
-          if (await this.analysisService.analyze(id, REANALYZE_OPTIONS)) stored++
+          if (await this.analysisService.analyze(id, { ...REANALYZE_OPTIONS, reuse: !force })) stored++
         } catch (e) {
           this.logger.error(`#${id}: ${e}`)
         }
