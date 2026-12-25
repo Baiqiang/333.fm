@@ -80,6 +80,13 @@ export interface SubmissionAnalysis {
   } | null
   /** `[...]` moves replaced through `[]->` in the comment, already applied to the steps. */
   replacements: { from: string, to: string }[] | null
+  /** Shorter solution reached by inserting slice moves or replacing parts with equal sequences. */
+  improvement: {
+    solution: string
+    moves: number
+    originalMoves: number
+    steps: { method: 'slice' | 'replace', from: string, to: string, moves: number }[]
+  } | null
   steps: AnalysisStep[]
 }
 

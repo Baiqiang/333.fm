@@ -1397,6 +1397,12 @@ export default {
       slice: '{slice} slice inserted',
       blockyfish: '{slice} slice solved with a blockyfish',
     },
+    improvement: {
+      title: 'Solution can be improved',
+      chip: 'Can be {from}→{to}',
+      slice: 'Slices inserted',
+      replace: 'Equal sequence',
+    },
     optimalSolutions: 'Optimal solutions',
     allSolutions: 'All {n} solutions',
     sliceDistinct: 'Slice-equivalent solutions merged',

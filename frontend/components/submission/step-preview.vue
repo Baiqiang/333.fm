@@ -63,6 +63,7 @@ const analysis = computed<SubmissionAnalysis | null>(() => {
     optimalEoDr: null,
     optimalSolutions: null,
     replacements: a.replacements.length ? a.replacements : null,
+    improvement: null,
     steps: a.steps.map(s => ({
       kind: s.kind,
       normal: s.normal.join(' '),

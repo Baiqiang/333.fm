@@ -196,6 +196,16 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
           {{ formatDRSubset(analysis.htrSubset, analysis.drCorners, analysis.drEdges) }}
         </NuxtLink>
       </span>
+      <button
+        v-if="analysis.improvement"
+        type="button"
+        class="px-1.5 py-0.5 font-medium bg-lime-100 text-lime-800 dark:bg-lime-900/50 dark:text-lime-200"
+        :title="$t('analysis.improvement.title')"
+        @click="showDetails = !showDetails"
+      >
+        <Icon name="heroicons:light-bulb-16-solid" class="align-[-2px]" size="12" />
+        {{ $t('analysis.improvement.chip', { from: analysis.improvement.originalMoves, to: analysis.improvement.moves }) }}
+      </button>
       <button type="button" class="text-indigo-500 px-1" @click="showDetails = !showDetails">
         {{ $t('analysis.details') }}
         <Icon :name="showDetails ? 'solar:alt-arrow-up-bold' : 'solar:alt-arrow-down-bold'" size="12" />
@@ -213,6 +223,18 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
         </div>
         <div v-for="(r, i) in analysis.replacements ?? []" :key="`r${i}`" class="font-mono text-gray-600 dark:text-gray-400">
           <span class="font-sans">{{ $t('analysis.replacement') }}</span> [{{ r.from }}] → {{ r.to }}
+        </div>
+        <div v-if="analysis.improvement" class="font-mono text-gray-600 dark:text-gray-400">
+          <div class="font-sans font-medium text-lime-700 dark:text-lime-300">
+            {{ $t('analysis.improvement.title') }}
+          </div>
+          <div v-for="(s, i) in analysis.improvement.steps" :key="i">
+            <span class="font-sans">{{ $t(`analysis.improvement.${s.method}`) }}</span> [{{ s.from }}] → {{ s.to || '∅' }}
+            <span class="text-gray-400">({{ s.moves }})</span>
+          </div>
+          <div class="text-gray-900 dark:text-gray-100">
+            {{ analysis.improvement.solution }} <span class="text-gray-400">({{ analysis.improvement.moves }})</span>
+          </div>
         </div>
         <div v-if="switches.length" class="flex flex-wrap gap-x-3">
           <NuxtLink

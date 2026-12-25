@@ -1527,18 +1527,21 @@ function invertMoves(moves: string[]): string[] {
 /**
  * Totals after cancellation between steps; `cancelled` counts the moves a step cancels with earlier ones.
  * The solution is `normal inverse⁻¹`, so once solved, or at a finish ending the skeleton with pieces left (`LS`, `L3E`) or slices inserted later,
- * the end of the normal moves cancels with the inverse.
+ * the end of the normal moves cancels with the inverse; `joined` is the whole skeleton as such a sequence.
  */
-function applyCancellation(steps: SkeletonStep[]) {
+function applyCancellation(steps: SkeletonStep[], joined: string[]) {
   const normal: string[] = []
   const inverse: string[] = []
   let total = 0
   for (const [i, step] of steps.entries()) {
     normal.push(...step.normal)
     inverse.push(...step.inverse)
-    const next = step.stage === SkeletonStage.SOLVED || ((step.kind === 'finish' || step.inserts) && i === steps.length - 1)
-      ? cancelledLength([...normal, ...invertMoves(inverse)])
-      : cancelledLength(normal) + cancelledLength(inverse)
+    const last = i === steps.length - 1
+    let next = cancelledLength(normal) + cancelledLength(inverse)
+    if (last && (step.kind === 'finish' || step.inserts))
+      next = cancelledLength(joined)
+    else if (step.stage === SkeletonStage.SOLVED)
+      next = cancelledLength([...normal, ...invertMoves(inverse)])
     const cancelled = total + step.moves - next
     if (cancelled > 0)
       step.cancelled = cancelled
@@ -1781,10 +1784,15 @@ function unsolvedSlices(rawEdges: number[]): Slice[] | null {
   return slices
 }
 
+/** The slice whose centers alone are half a turn off, by `cube.placement` (y2, x2 and z2). */
+const HALF_TURNED_CENTERS: Record<number, Slice> = { 2: 'E', 8: 'M', 10: 'S' }
+
 /** The one or two slices a skeleton leaves with everything else solved, null for any other state. */
 function slicesLeft(scramble: string, skeleton: string): Slice[] | null {
   const cube = skeletonCube(scramble, skeleton)?.getBestPlacement()
   const slices = cube && !cube.getCornerStatus().length ? unsolvedSlices(cube.getRawEdges()) : null
+  if (slices && !slices.length && HALF_TURNED_CENTERS[cube!.placement])
+    return [HALF_TURNED_CENTERS[cube!.placement]]
   return slices?.length === 1 || slices?.length === 2 ? slices : null
 }
 
@@ -1793,15 +1801,53 @@ function insertsOf(scramble: string, lines: SkeletonLine[], solution: readonly s
   const slices = slicesLeft(scramble, skeletonText(lines))
   if (!slices)
     return null
-  const inverse = lines.flatMap(l => l.inverse)
+  const { moves: skeleton, inverse } = linearSkeleton(scramble, lines)
   // Seen from the inverse side the skeleton ends on, like the slices left above.
   const left = (moves: string[]) => slicesLeft(scramble, joinSkeleton([...moves, ...inverse], inverse))
-  return sliceInserts(linearSkeleton(lines), solution, slices, drAxis, left)
+  return sliceInserts(skeleton, solution, slices, drAxis, left)
 }
 
-/** The skeleton as one sequence of moves: the normal moves, then the inverse moves undone. */
-function linearSkeleton(lines: SkeletonLine[]): string[] {
-  return [...lines.flatMap(l => l.normal), ...invertMoves(lines.flatMap(l => l.inverse))]
+let placementRotations: Map<number, string> | null = null
+
+/** A rotation of the whole cube for each `cube.placement`. */
+function rotationOf(placement: number): string {
+  if (!placementRotations) {
+    placementRotations = new Map()
+    for (const a of ['', 'x', 'x2', 'x\'', 'z', 'z\'']) {
+      for (const b of ['', 'y', 'y2', 'y\'']) {
+        const cube = new Cube()
+        cube.twist(new Algorithm(`${a} ${b}`))
+        placementRotations.set(cube.placement, `${a} ${b}`.trim())
+      }
+    }
+  }
+  return placementRotations.get(placement) ?? ''
+}
+
+function rotatedMoves(rotation: string, moves: string[]): string[] {
+  const alg = new Algorithm(`${rotation} ${moves.join(' ')}`)
+  alg.clearFlags(0)
+  return alg.twists.map(twistToString)
+}
+
+/**
+ * The skeleton as one sequence of moves: the normal moves, then the inverse moves undone. When the centers are off,
+ * the pieces only fit with the cube turned between the two sides, so the inverse moves are turned along.
+ */
+function linearSkeleton(scramble: string, lines: SkeletonLine[]): { moves: string[], inverse: string[] } {
+  const normal = lines.flatMap(l => l.normal)
+  const inverse = lines.flatMap(l => l.inverse)
+  const placement = inverse.length ? skeletonCube(scramble, skeletonText(lines))?.getBestPlacement().placement : 0
+  if (placement) {
+    const rotation = rotationOf(placement)
+    for (const r of [rotation, rotation.split(' ').reverse().map(t => (t.endsWith('2') ? t : t.endsWith('\'') ? t[0] : `${t}'`)).join(' ')]) {
+      const turned = rotatedMoves(r, inverse)
+      const moves = [...normal, ...invertMoves(turned)]
+      if (!skeletonCube(scramble, moves.join(' '))?.getBestPlacement().getCornerStatus().length)
+        return { moves, inverse: turned }
+    }
+  }
+  return { moves: [...normal, ...invertMoves(inverse)], inverse }
 }
 
 const MAX_TURNED_LINE = 6
@@ -1855,7 +1901,7 @@ function insertedSliceReading(
       continue
     for (const turned of turnedLines(block.lines[dr])) {
       const lines = block.lines.map((l, i) => (i === dr ? turned : l))
-      if (!differsBySlices(linearSkeleton(lines), solution) || !insertsOf(scrambleText, lines, solution, null))
+      if (!differsBySlices(linearSkeleton(scrambleText, lines).moves, solution) || !insertsOf(scrambleText, lines, solution, null))
         continue
       const replayed = replayBlock(scramble, lines, false)
       if (replayed && !replayed.mismatches.length && replayed.lines.every((l, i) => l.stage === block.lines[i].stage))
@@ -1867,7 +1913,7 @@ function insertedSliceReading(
 
 /**
  * Pieces a skeleton leaves: `LS (M)` when corners are solved and the unsolved edges form a 3-cycle or two swaps within
- * one slice (centers may be off), `DS (E+S)` when they do so within each of two slices, otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
+ * one slice (centers may be off) or only its centers are off by a half turn, `DS (E+S)` when they do so within each of two slices, otherwise `L3C`, `L4E`, `L2E2E` (two edge swaps), `L4X` (2 corners and 2 edges),
  * `L3C2E`; null with more than 5 corners or edges.
  */
 function leftPieces(scramble: string, skeleton: string): string | null {
@@ -2195,7 +2241,7 @@ export function analyzeSkeleton(scramble: string, comment: string, solution?: st
   const inserts = solutionMoves && hasDR ? insertsOf(scramble, lines, solutionMoves, drAxis) : null
   if (inserts)
     lastStep.inserts = inserts
-  applyCancellation(steps)
+  applyCancellation(steps, linearSkeleton(scramble, lines).moves)
 
   return {
     outcome,

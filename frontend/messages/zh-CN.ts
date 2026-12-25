@@ -1397,6 +1397,12 @@ export default {
       slice: '插入 {slice} slice',
       blockyfish: '用 blockyfish 解 {slice} slice',
     },
+    improvement: {
+      title: '解法可优化',
+      chip: '可优化 {from}→{to}',
+      slice: '插入 slice',
+      replace: '等价替换',
+    },
     optimalSolutions: '最优解',
     allSolutions: '查看全部 {n} 种',
     sliceDistinct: '已按 slice 等价去重',

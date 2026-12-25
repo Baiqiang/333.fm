@@ -31,9 +31,10 @@ import { Users } from '@/entities/users.entity'
 import { solveDRFinish, solveDRFinishAll } from '@/utils/dr-finish'
 import { solveEODR } from '@/utils/eo-dr'
 import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@/utils/free-finish'
+import { improveSolution } from '@/utils/solution-improvement'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 26
+export const ANALYSIS_VERSION = 28
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
@@ -44,6 +45,8 @@ const REPORT_NOTIFY_USER_ID = 1
 const SKIPPED_OUTCOMES = ['no-moves', 'no-stage']
 const TRIGGER_KEY_LENGTH = 64
 const STATS_EXCLUDED_TYPES = [CompetitionType.FMC_CHAIN, CompetitionType.ENDLESS, CompetitionType.FUN_CHALLENGE]
+/** Competitions without an end where a shorter solution can't be submitted again, or doesn't matter. */
+const SINGLE_SUBMISSION_TYPES = [CompetitionType.PERSONAL_PRACTICE, CompetitionType.ENDLESS]
 const STATS_EXCLUDED_SUB_TYPES = [
   CompetitionSubType.EO_PRACTICE,
   CompetitionSubType.DR_PRACTICE,
@@ -200,6 +203,7 @@ export class AnalysisService {
       optimalDrFinishFree: null,
       optimalSolutions: null,
       replacements: a.replacements.length ? a.replacements : null,
+      improvement: improveSolution(scramble, submission.solution),
       steps: a.steps.map(s => ({
         kind: s.kind,
         normal: s.normal.join(' '),
@@ -563,7 +567,12 @@ export class AnalysisService {
     }
     const hiddenIds = new Set(hidden.filter(r => !ownScrambles.has(r.submission.scrambleId)).map(r => r.submissionId))
     const visible = rows.filter(r => !hiddenIds.has(r.submissionId))
-    visible.forEach(r => delete r.submission)
+    visible.forEach(r => {
+      const { competition } = r.submission
+      // A better solution can still be submitted while the competition runs (unlimited mode).
+      if (!competition.hasEnded && !SINGLE_SUBMISSION_TYPES.includes(competition.type)) r.improvement = null
+      delete r.submission
+    })
     return visible
   }
 

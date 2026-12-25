@@ -28,6 +28,22 @@ export interface AnalysisStep {
   inserts?: AnalysisInsert[]
 }
 
+/** A shorter solution reached by inserting slice moves or replacing parts with equal sequences. */
+export interface AnalysisImprovement {
+  solution: string
+  moves: number
+  /** Moves of the submitted solution, after cancelling. */
+  originalMoves: number
+  steps: {
+    method: 'slice' | 'replace'
+    /** The part of the solution that changes, and what it becomes after cancelling. */
+    from: string
+    to: string
+    /** Moves of the solution after this step. */
+    moves: number
+  }[]
+}
+
 export interface AnalysisTrigger {
   moves: string
   setup: string
@@ -204,6 +220,10 @@ export class SubmissionAnalyses {
   /** `[...]` moves replaced through `[]->...` in the comment, already applied to the steps. */
   @Column({ type: 'json', nullable: true, default: null })
   replacements: { from: string; to: string }[] | null
+
+  /** Null when no shorter solution was found; also hidden while the competition runs. */
+  @Column({ type: 'json', nullable: true, default: null })
+  improvement: AnalysisImprovement | null
 
   @Column({ type: 'json' })
   steps: AnalysisStep[]
