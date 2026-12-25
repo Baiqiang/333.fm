@@ -7,6 +7,9 @@
  *   directions. Each one is checked on a cube when the table is built.
  *
  * Both are applied repeatedly (breadth-first), cancelling the whole solution after each one.
+ *
+ * - Left slices: half turns are replaced by fewer that solve all but one or two slices, e.g. most of a blockyfish by
+ *   what completes it, and slice turns are then inserted to solve those.
  */
 
 import { Algorithm, Cube } from 'insertionfinder'
@@ -14,6 +17,7 @@ import { Algorithm, Cube } from 'insertionfinder'
 import type { AnalysisImprovement } from '@/entities/submission-analyses.entity'
 
 type ImprovementMethod = AnalysisImprovement['steps'][number]['method']
+type SliceName = NonNullable<AnalysisImprovement['steps'][number]['slices']>[number]
 
 const MAX_DEPTH = 4
 const MAX_STATES = 1000
@@ -28,6 +32,7 @@ const SUFFIXES = ['', '', '2', "'"]
 const QUARTERS = [1, 3]
 const POWERS = [1, 2, 3]
 const AXES = [0, 1, 2]
+const SLICE_NAMES: SliceName[] = ['E', 'M', 'S']
 
 const faceOf = (m: Move) => m >> 2
 const powerOf = (m: Move) => m & 3
@@ -41,6 +46,13 @@ const invert = (s: Move[]) => s.map(inverseMove).reverse()
 const keyOf = (s: Move[]) => String.fromCharCode(...s.map(m => 48 + m))
 const render = (s: Move[]) => s.map(m => FACES[faceOf(m)] + SUFFIXES[powerOf(m)]).join(' ')
 const parse = (s: string) => s.split(' ').map(t => moveOf(FACES.indexOf(t[0]), t[1] === '2' ? 2 : t[1] === "'" ? 3 : 1))
+
+/** A face move, or a slice turn written as `SLICE + axis * 4 + power`, in the direction of the axis' first face. */
+type Turn = number
+const SLICE = 24
+const sliceTurn = (axis: number, power: number): Turn => SLICE + axis * 4 + power
+const isSlice = (t: Turn) => t >= SLICE
+const turnAxis = (t: Turn) => (isSlice(t) ? (t - SLICE) >> 2 : axisOf(t))
 
 /** Cancels everything that cancels and sorts parallel moves. */
 function reduce(moves: Move[]): Move[] {
@@ -247,12 +259,12 @@ function buildReplacements(): Replacements {
   return { bySequence, maxLength }
 }
 
-/** Runs of parallel moves. */
-function blocksOf(moves: Move[]): Move[][] {
-  const blocks: Move[][] = []
+/** Runs of parallel turns. */
+function blocksOf(moves: Turn[]): Turn[][] {
+  const blocks: Turn[][] = []
   for (const m of moves) {
     const last = blocks[blocks.length - 1]
-    if (last && axisOf(last[0]) === axisOf(m)) last.push(m)
+    if (last && turnAxis(last[0]) === turnAxis(m)) last.push(m)
     else blocks.push([m])
   }
   return blocks
@@ -400,6 +412,226 @@ function withSlices(moves: Move[], maxLength: number): Move[][] {
   return out
 }
 
+// ------------------------------------------------------------------------------------------- leaving slices
+
+const turnStickers = (t: Turn) => (isSlice(t) ? SLICE_TURNS[turnAxis(t)][powerOf(t)] : MOVE_STICKERS[t])
+
+/** Which axes are turned over by a half turn of the whole cube, one bit each. */
+type Flip = number
+const flipFace = (face: number, flip: Flip) => face ^ ((flip >> (face >> 1)) & 1)
+const flipMoves = (moves: Move[], flip: Flip) => moves.map(m => moveOf(flipFace(faceOf(m), flip), powerOf(m)))
+
+/** Where half turns take a corner, given as one bit per axis: on the side of its first face or not. */
+const moveCorner = (corner: number, halfTurns: Move[]) =>
+  halfTurns.reduce((c, m) => {
+    const axis = axisOf(m)
+    return ((c >> axis) & 1) === (faceOf(m) & 1) ? c ^ (7 & ~(1 << axis)) : c
+  }, corner)
+
+const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7]
+const MAX_LEAVING_LENGTH = 5
+/** Slices left at once: one (LS) or two (DS). */
+const MAX_LEFT_SLICES = 2
+
+/** Half turns with the same key solve the same up to turning the cube and even permutations within the slices. */
+function leavingKey(halfTurns: Move[]): string {
+  const to = CORNERS.map(c => moveCorner(c, halfTurns))
+  const parity = halfTurns.reduce((p, m) => p ^ (7 & ~(1 << axisOf(m))), 0)
+  return `${to.map(c => c ^ to[0]).join('')}|${parity}`
+}
+
+let leavings: Map<string, Move[][]> | null = null
+
+/** Shortest half-turn sequences by key. */
+function buildLeavings(): Map<string, Move[][]> {
+  const out = new Map<string, Move[][]>()
+  let sequences: Move[][] = [[]]
+  for (let length = 0; length <= MAX_LEAVING_LENGTH; length++) {
+    for (const s of sequences) {
+      const key = leavingKey(s)
+      const same = out.get(key)
+      if (!same) out.set(key, [s])
+      else if (same[0].length === length) same.push(s)
+    }
+    sequences = sequences.flatMap(s =>
+      [0, 1, 2, 3, 4, 5].filter(f => !s.length || f >> 1 !== axisOf(s[s.length - 1])).map(f => [...s, half(f)]),
+    )
+  }
+  return out
+}
+
+interface Leaving {
+  moves: Move[]
+  /** How the cube ends up turned, compared with the solution it comes from. */
+  flip: Flip
+  /** Slice each edge sticker is in where the slices are left, by the place it has at the end. */
+  slices: number[]
+}
+
+/** The solution with some of its half turns (e.g. most of a blockyfish) replaced by fewer that leave slices. */
+function leavingSlices(moves: Move[], maxLength: number): Leaving[] {
+  leavings ??= buildLeavings()
+  const blocks = blocksOf(moves)
+  const out = new Map<string, Leaving>()
+  blocks.forEach((block, start) => {
+    const before = blocks.slice(0, start).flat()
+    for (const [first, outsideBefore] of splits(block)) {
+      const inside = [...first]
+      for (let end = start + 1; end < blocks.length && inside.every(m => powerOf(m) === 2); end++) {
+        for (const [last, outsideAfter] of splits(blocks[end])) {
+          const from = [...inside, ...last]
+          if (last.some(m => powerOf(m) !== 2)) continue
+          for (const to of leavings!.get(leavingKey(from)) ?? []) {
+            if (to.length >= from.length) break
+            const flip = moveCorner(0, from) ^ moveCorner(0, to)
+            const after = flipMoves([...outsideAfter, ...blocks.slice(end + 1).flat()], flip)
+            const result = reduce([...before, ...outsideBefore, ...to, ...after])
+            if (result.length > maxLength) continue
+            const slices: number[] = []
+            compose(trace(after), FLIPPED_STICKERS[flip]).forEach((at, s) => (slices[at] = sliceAxisOf(s)))
+            out.set(`${keyOf(result)}${flip}`, { moves: result, flip, slices })
+          }
+        }
+        inside.push(...blocks[end])
+      }
+    }
+  })
+  return [...out.values()]
+}
+
+const REPRESENTATIVES = STICKERS.filter(s => Math.floor(s / 6) < s % 6)
+const IDENTITY = Array.from({ length: 36 }, (_, i) => i)
+function compose(first: number[], second: number[]): number[] {
+  const out = new Array<number>(first.length)
+  for (let i = 0; i < first.length; i++) out[i] = second[first[i]]
+  return out
+}
+function invertTable(table: number[]): number[] {
+  const out = new Array<number>(table.length)
+  for (let i = 0; i < table.length; i++) out[table[i]] = i
+  return out
+}
+function stickersKey(table: number[]): string {
+  let key = ''
+  for (const s of REPRESENTATIVES) key += String.fromCharCode(48 + table[s])
+  return key
+}
+const trace = (turns: Turn[]) => turns.reduce((at, t) => compose(at, turnStickers(t)), IDENTITY)
+/** By `Flip`. */
+const FLIPPED_STICKERS = CORNERS.map(flip =>
+  IDENTITY.map(s => flipFace(Math.floor(s / 6), flip) * 6 + flipFace(s % 6, flip)),
+)
+const sliceAxisOf = (sticker: number) => 3 - (Math.floor(sticker / 12) + ((sticker % 6) >> 1))
+
+/**
+ * Slice turns as face moves: the opposite turns of both faces, with the later moves turned by the slice. `faces` is
+ * how the cube ends up turned.
+ */
+function renderTurns(turns: Turn[]): { moves: Move[]; faces: number[] } {
+  let faces = [0, 1, 2, 3, 4, 5]
+  const out: Move[] = []
+  for (const t of turns) {
+    if (isSlice(t)) {
+      const [a, b] = facesOf(turnAxis(t))
+      out.push(moveOf(faces[a], 4 - powerOf(t)), moveOf(faces[b], powerOf(t)))
+      const rotation = ROTATIONS[turnAxis(t)][4 - powerOf(t)]
+      faces = rotation.map(f => faces[f])
+    } else {
+      out.push(moveOf(faces[faceOf(t)], powerOf(t)))
+    }
+  }
+  return { moves: reduce(out), faces }
+}
+
+/** A place to insert a slice turn, and what the turn does to the edges at the end of the solution. */
+interface Cut {
+  block: number
+  before: Turn[]
+  after: Turn[]
+  axis: number
+  power: number
+  effect: number[]
+}
+
+function sliceCuts(blocks: Turn[][], end: number[]): Cut[] {
+  const cuts: Cut[] = []
+  let suffix = end
+  for (let i = blocks.length; i >= 0; i--) {
+    const block = blocks[i] ?? []
+    const orders: [Turn[], Turn[]][] = [[[], block]]
+    if (block.length === 2) orders.push([[block[0]], [block[1]]], [[block[1]], [block[0]]])
+    for (const [before, after] of orders) {
+      // A slice commutes with the moves around its axis: only the place before them counts.
+      const around = [before.length ? block : blocks[i - 1]].map(b => b && turnAxis(b[0]))
+      const toEnd = compose(trace(after), suffix)
+      const fromEnd = invertTable(toEnd)
+      for (const axis of AXES.filter(a => !around.includes(a)))
+        for (const power of POWERS) {
+          const effect = compose(compose(fromEnd, SLICE_TURNS[axis][power]), toEnd)
+          cuts.push({ block: i, before, after, axis, power, effect })
+        }
+    }
+    suffix = compose(trace(block), suffix)
+  }
+  return cuts
+}
+
+const leftAxes = (left: number[], slices: number[]) =>
+  AXES.filter(axis => STICKERS.some(s => slices[s] === axis && left[s] !== s))
+
+/**
+ * Solves the slices left by `turns`, each with one or two slice turns. Every result lists the solution after each
+ * slice. `start` tells where the edges of the scramble are.
+ */
+function insertSlices(turns: Turn[], start: number[], leaving: Leaving, maxLength: number): Move[][][] {
+  const { flip, slices } = leaving
+  const end = FLIPPED_STICKERS[flip]
+  const left = compose(compose(start, trace(turns)), end)
+  const axes = leftAxes(left, slices)
+  if (!axes.length || axes.length > MAX_LEFT_SLICES) return []
+  const blocks = blocksOf(turns)
+  const cuts = sliceCuts(blocks, end)
+  const byEffect = new Map<string, Cut[]>()
+  for (const cut of cuts) {
+    const key = `${cut.axis}${stickersKey(cut.effect)}`
+    const same = byEffect.get(key)
+    if (same) same.push(cut)
+    else byEffect.set(key, [cut])
+  }
+  const out: Move[][][] = []
+  const seen = new Set<string>()
+  const undone = invertTable(left)
+  for (const solved of axes) {
+    const last = axes.length === 1
+    const needed = compose(
+      undone,
+      left.map((to, s) => (slices[s] === solved ? s : to)),
+    )
+    const insert = (inserted: Cut[]) => {
+      const result = blocks.flatMap((block, i) => {
+        const cut = inserted.find(c => c.block === i)
+        return cut ? [...cut.before, sliceTurn(cut.axis, cut.power), ...cut.after] : block
+      })
+      for (const cut of inserted) if (cut.block === blocks.length) result.push(sliceTurn(cut.axis, cut.power))
+      const { moves, faces } = renderTurns(result)
+      const key = `${keyOf(moves)}${faces.join('')}`
+      if (moves.length > maxLength || seen.has(key)) return
+      seen.add(key)
+      if (!last) out.push(...insertSlices(result, start, leaving, maxLength).map(rest => [moves, ...rest]))
+      // The centers have to be solved too.
+      else if (faces.every((f, i) => f === flipFace(i, flip))) out.push([moves])
+    }
+    const neededKey = stickersKey(needed)
+    for (const axis of AXES) for (const cut of byEffect.get(`${axis}${neededKey}`) ?? []) insert([cut])
+    for (const first of cuts) {
+      const rest = stickersKey(compose(invertTable(first.effect), needed))
+      for (const second of byEffect.get(`${first.axis}${rest}`) ?? [])
+        if (second.block > first.block && !((first.power + second.power) & 1)) insert([first, second])
+    }
+  }
+  return out
+}
+
 // -------------------------------------------------------------------------------------------------- search
 
 function difference(from: Move[], to: Move[]): { from: string; to: string } {
@@ -415,6 +647,101 @@ interface State {
   moves: Move[]
   method: ImprovementMethod | null
   previous: State | null
+  slices?: SliceName[]
+  /** Not solved yet: slices are left. */
+  unsolved?: boolean
+}
+
+/** Shortest solution reached by `withSlices` and `replaced`, or `start`. */
+function search(start: State): State {
+  const seen = new Set([keyOf(start.moves)])
+  const maxLength = start.moves.length + SLACK
+  let best = start
+  let frontier = [start]
+  for (let depth = 0; depth < MAX_DEPTH && frontier.length && seen.size < MAX_STATES; depth++) {
+    const next: State[] = []
+    for (const state of frontier) {
+      const add = (method: ImprovementMethod) => (moves: Move[]) => {
+        const key = keyOf(moves)
+        if (moves.length > maxLength || seen.size >= MAX_STATES || seen.has(key)) return
+        seen.add(key)
+        const found = { moves, method, previous: state }
+        if (moves.length < best.moves.length) best = found
+        next.push(found)
+      }
+      withSlices(state.moves, maxLength).forEach(add('slice'))
+      replaced(state.moves).forEach(add('replace'))
+    }
+    frontier = next
+  }
+  return best
+}
+
+const changeSize = ({ from, to }: { from: string; to: string }) => from.length + to.length
+
+/** Shortest solution reached by leaving slices and inserting them, or `state`. */
+function leaveAndInsert(state: State): State {
+  const start = invertTable(trace(state.moves))
+  let best = state
+  let bestScore = [state.moves.length, 0, 0]
+  const shorter = state.moves.length - 1
+  for (const leaving of leavingSlices(state.moves, shorter).sort((a, b) => a.moves.length - b.moves.length)) {
+    const left = compose(compose(start, trace(leaving.moves)), FLIPPED_STICKERS[leaving.flip])
+    const skeleton: State = {
+      moves: leaving.moves,
+      method: 'leave',
+      previous: state,
+      unsolved: true,
+      slices: leftAxes(left, leaving.slices).map(axis => SLICE_NAMES[axis]),
+    }
+    for (const solutions of insertSlices(leaving.moves, start, leaving, Math.min(shorter, best.moves.length))) {
+      const found = solutions.reduce<State>(
+        (previous, moves, i) => ({ moves, method: 'slice', previous, unsolved: i < solutions.length - 1 }),
+        skeleton,
+      )
+      // Of the shortest ones, the easiest to follow: fewest slices, then smallest changes.
+      const changes = [state.moves, leaving.moves, ...solutions]
+      const size = changes.slice(1).reduce((sum, moves, i) => sum + changeSize(difference(changes[i], moves)), 0)
+      const score = [found.moves.length, solutions.length, size]
+      const at = score.findIndex((n, i) => n !== bestScore[i])
+      if (at < 0 || score[at] > bestScore[at]) continue
+      best = found
+      bestScore = score
+    }
+  }
+  return best
+}
+
+/** Alternates both searches as long as they find something shorter. */
+function improve(start: State): State {
+  let best = start
+  for (;;) {
+    const next = search(leaveAndInsert(best))
+    if (next.moves.length >= best.moves.length) return best
+    best = next
+  }
+}
+
+/** The steps to a solution; one that makes it longer is told together with those that make up for it. */
+function stepsTo(state: State): AnalysisImprovement['steps'] {
+  const path: State[] = []
+  for (let s: State | null = state; s; s = s.previous) path.unshift(s)
+  const steps: AnalysisImprovement['steps'] = []
+  let from = path[0]
+  let methods = new Set<ImprovementMethod>()
+  let limit = from.moves.length
+  for (const s of path.slice(1)) {
+    methods.add(s.method!)
+    if (s.moves.length > limit) continue
+    const method = methods.size === 1 ? s.method! : 'replace'
+    const slices = method === 'leave' && s.slices ? { slices: s.slices } : {}
+    steps.push({ method, ...slices, ...difference(from.moves, s.moves), moves: s.moves.length })
+    // Slices still to insert cost moves, up to the length before leaving them.
+    if (!s.unsolved) limit = s.moves.length
+    from = s
+    methods = new Set()
+  }
+  return steps
 }
 
 /** Shortest solution found for a full solve; null when none is shorter or the solution doesn't solve the scramble. */
@@ -442,30 +769,13 @@ export function improveSolution(scramble: string, solution: string): AnalysisImp
   }
 
   const start: State = { moves: original, method: null, previous: null }
-  const seen = new Set([keyOf(original)])
-  const maxLength = original.length + SLACK
-  let best = start
-  let frontier = [start]
-  for (let depth = 0; depth < MAX_DEPTH && frontier.length && seen.size < MAX_STATES; depth++) {
-    const next: State[] = []
-    for (const state of frontier) {
-      const add = (method: ImprovementMethod) => (moves: Move[]) => {
-        const key = keyOf(moves)
-        if (moves.length > maxLength || seen.size >= MAX_STATES || seen.has(key)) return
-        seen.add(key)
-        const found = { moves, method, previous: state }
-        if (moves.length < best.moves.length) best = found
-        next.push(found)
-      }
-      withSlices(state.moves, maxLength).forEach(add('slice'))
-      replaced(state.moves).forEach(add('replace'))
-    }
-    frontier = next
-  }
+  const [{ best, steps }] = [search(start), leaveAndInsert(start)]
+    .filter((s, i) => i === 0 || s !== start)
+    .map(s => {
+      const best = improve(s)
+      return { best, steps: stepsTo(best) }
+    })
+    .sort((a, b) => a.best.moves.length - b.best.moves.length || a.steps.length - b.steps.length)
   if (best === start || !solves(best.moves)) return null
-
-  const steps: AnalysisImprovement['steps'] = []
-  for (let s = best; s.previous; s = s.previous)
-    steps.unshift({ method: s.method!, ...difference(s.previous.moves, s.moves), moves: s.moves.length })
   return { solution: render(best.moves), moves: best.moves.length, originalMoves: original.length, steps }
 }

@@ -44,6 +44,8 @@ export interface AnalysisFilters {
   eoNiss?: boolean
   /** Steps that must be done optimally. */
   optimal?: OptimalStep[]
+  /** Whether a shorter solution was found, or by how many moves. */
+  improve?: boolean | NumericFilter
   /** Facets without a recognized value, written as `key:none`. */
   missing?: NullableFacet[]
 }
@@ -55,7 +57,7 @@ export const NONE_FILTER_VALUE = 'none'
 
 const NULLABLE_FACET_KEYS: Record<string, NullableFacet> = { subset: 'subset', rzp: 'rzp', drm: 'rzp', arm: 'arm', trigger: 'trigger' }
 
-export const ANALYSIS_FILTER_KEYS = ['user', 'trigger', 'rzp', 'drm', 'arm', 'switch', 'sdrm', 'sarm', 'subset', 'corners', 'edges', 'qt', 'eo', 'dr', 'htr', 'type', 'niss', 'eoniss', 'optimal'] as const
+export const ANALYSIS_FILTER_KEYS = ['user', 'trigger', 'rzp', 'drm', 'arm', 'switch', 'sdrm', 'sarm', 'subset', 'corners', 'edges', 'qt', 'eo', 'dr', 'htr', 'type', 'niss', 'eoniss', 'optimal', 'improve'] as const
 
 /** Bad corners and edges of a DRM or ARM filter; a missing count matches any. */
 export interface CountFilter {
@@ -168,6 +170,13 @@ export function extractAnalysisFilters(query: string): { filters: AnalysisFilter
         next.optimal = steps as OptimalStep[]
         break
       }
+      case 'improve': {
+        const improve = /^(yes|true)$/i.test(value) ? true : /^(no|false)$/i.test(value) ? false : parseNumeric(value)
+        ok = improve !== null
+        if (improve !== null)
+          next.improve = improve
+        break
+      }
       default: {
         const numeric = parseNumeric(value)
         ok = numeric !== null
@@ -202,6 +211,7 @@ export const FACET_FILTER_KEYS = {
   eoNiss: ['eoniss'],
   subset: ['subset'],
   trigger: ['trigger'],
+  improve: ['improve'],
 } as const
 
 export type SearchFacet = keyof typeof FACET_FILTER_KEYS

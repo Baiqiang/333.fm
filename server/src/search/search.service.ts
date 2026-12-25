@@ -55,6 +55,9 @@ const FACET_COLUMNS: Record<NullableFacet | 'outcome', string> = {
 /** Bad edges in the 2c/0c form shown with the subset: xc ye = (8-x)c (8-y)e. */
 const CANONICAL_DR_EDGES = `(CASE WHEN a.dr_corners LIKE '6c%' OR a.dr_corners LIKE '8c%' THEN 8 - a.dr_edges ELSE a.dr_edges END)`
 
+/** Moves saved by the improvement, null without one. */
+const SAVED_MOVES = `(JSON_EXTRACT(a.improvement, '$.originalMoves') - JSON_EXTRACT(a.improvement, '$.moves'))`
+
 /** LIKE pattern on a stored DRM (`4c2e`) or ARM (`21`) column. */
 function countPattern({ corners, edges }: CountFilter, arm: boolean) {
   return arm ? `${corners ?? '_'}${edges ?? '_'}` : `${corners ?? '%'}c${edges ?? '%'}e`
@@ -237,6 +240,8 @@ export class SearchService {
     this.applyNumeric(qb, 'a.eo_moves', filters.eo, 'eo')
     this.applyNumeric(qb, 'a.dr_moves', filters.dr, 'dr')
     this.applyNumeric(qb, 'a.htr_moves', filters.htr, 'htr')
+    if (typeof filters.improve === 'boolean') qb.andWhere(`${SAVED_MOVES} IS ${filters.improve ? 'NOT NULL' : 'NULL'}`)
+    else this.applyNumeric(qb, SAVED_MOVES, filters.improve, 'improve')
     for (const facet of filters.missing ?? []) qb.andWhere(`a.${FACET_COLUMNS[facet]} IS NULL`)
     for (const step of filters.optimal ?? []) {
       if (step === 'dr') qb.andWhere('a.optimal_dr IS NOT NULL AND a.dr_step_moves <= a.optimal_dr')
@@ -355,6 +360,18 @@ export class SearchService {
         .getCount()
       return count ? [{ value: 'yes', count }] : []
     }
+    const improve = async () => {
+      const rows: { value: string; count: string }[] = await base(
+        removeQueryFilters(dto.q ?? '', FACET_FILTER_KEYS.improve),
+      )
+        .andWhere(`${SAVED_MOVES} IS NOT NULL`)
+        .select(SAVED_MOVES, 'value')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('value')
+        .orderBy('value', 'ASC')
+        .getRawMany()
+      return rows.map(r => ({ value: String(Number(r.value)), count: Number(r.count) }))
+    }
     const averages = async () => {
       const row = await base(dto.q)
         .select('AVG(CASE WHEN s.moves < :dnf THEN s.moves END) / 100', 'moves')
@@ -387,18 +404,20 @@ export class SearchService {
       ])
       return { eo, dr, htr, moves, qt }
     }
-    const [total, average, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger, dist] = await Promise.all([
-      base(dto.q).getCount(),
-      averages(),
-      facet('outcome', 10),
-      facet('rzp', 20),
-      facet('arm', 20),
-      switchFacet(),
-      eoNiss(),
-      facet('subset', 30),
-      facet('trigger', 30),
-      distribution(),
-    ])
+    const [total, average, outcome, rzp, arm, switchStage, eoNissFacet, subset, trigger, improveFacet, dist] =
+      await Promise.all([
+        base(dto.q).getCount(),
+        averages(),
+        facet('outcome', 10),
+        facet('rzp', 20),
+        facet('arm', 20),
+        switchFacet(),
+        eoNiss(),
+        facet('subset', 30),
+        facet('trigger', 30),
+        improve(),
+        distribution(),
+      ])
     return {
       total,
       average,
@@ -409,6 +428,7 @@ export class SearchService {
       eoNiss: eoNissFacet,
       subset,
       trigger,
+      improve: improveFacet,
       distribution: dist,
     }
   }

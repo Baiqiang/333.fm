@@ -80,12 +80,13 @@ export interface SubmissionAnalysis {
   } | null
   /** `[...]` moves replaced through `[]->` in the comment, already applied to the steps. */
   replacements: { from: string, to: string }[] | null
-  /** Shorter solution reached by inserting slice moves or replacing parts with equal sequences. */
+  /** Shorter solution reached by inserting slice moves, leaving slices or replacing parts with equal sequences. */
   improvement: {
     solution: string
     moves: number
     originalMoves: number
-    steps: { method: 'slice' | 'replace', from: string, to: string, moves: number }[]
+    /** `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert. */
+    steps: { method: 'slice' | 'replace' | 'leave', slices?: string[], from: string, to: string, moves: number }[]
   } | null
   steps: AnalysisStep[]
 }
@@ -113,6 +114,8 @@ export interface AnalysisFacets {
   eoNiss: AnalysisFacet[]
   subset: AnalysisFacetList
   trigger: AnalysisFacetList
+  /** By the moves that can be saved. */
+  improve: AnalysisFacet[]
   /** Only with `distribution=1`. */
   distribution?: MoveDistribution
 }

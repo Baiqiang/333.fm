@@ -28,14 +28,16 @@ export interface AnalysisStep {
   inserts?: AnalysisInsert[]
 }
 
-/** A shorter solution reached by inserting slice moves or replacing parts with equal sequences. */
+/** A shorter solution reached by inserting slice moves, leaving slices or replacing parts with equal sequences. */
 export interface AnalysisImprovement {
   solution: string
   moves: number
   /** Moves of the submitted solution, after cancelling. */
   originalMoves: number
   steps: {
-    method: 'slice' | 'replace'
+    /** `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert. */
+    method: 'slice' | 'replace' | 'leave'
+    slices?: ('M' | 'E' | 'S')[]
     /** The part of the solution that changes, and what it becomes after cancelling. */
     from: string
     to: string

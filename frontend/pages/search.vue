@@ -52,6 +52,10 @@ interface FacetItem {
   label: string
   active: boolean
 }
+/** The facet value of an `improve:` filter for one exact number of moves. */
+function savedMoves(filter: ReturnType<typeof extractAnalysisFilters>['filters']['improve']) {
+  return typeof filter === 'object' && filter.min === filter.max ? String(filter.min) : undefined
+}
 const facetGroups = computed(() => {
   if (!facets.value)
     return []
@@ -86,6 +90,7 @@ const facetGroups = computed(() => {
       ],
     },
     { key: 'trigger', label: t('search.facets.trigger'), items: list('trigger', f.trigger, v => v, f.trigger.items.find(i => filters.trigger?.includes(i.value))?.value ?? filters.trigger?.[0]) },
+    { key: 'improve', label: t('search.facets.improve'), items: facet('improve', f.improve ?? [], v => t('search.facetSaved', { n: v }), savedMoves(filters.improve)) },
   ]
   return groups.filter(g => g.items.length > 0)
 })
@@ -97,6 +102,15 @@ const player = computed({
   set: (name: string) => {
     const rest = removeQueryFilters(query.value, ['user'])
     query.value = name.trim() ? setQueryFilter(rest, 'user', name.trim()) : rest
+  },
+})
+
+/** Only solutions that can be improved: any `improve:` filter but `no`. */
+const improvableOnly = computed({
+  get: () => (extractAnalysisFilters(query.value).filters.improve ?? false) !== false,
+  set: (only: boolean) => {
+    const rest = removeQueryFilters(query.value, FACET_FILTER_KEYS.improve)
+    query.value = only ? setQueryFilter(rest, 'improve', 'yes') : rest
   },
 })
 
@@ -134,6 +148,7 @@ const SYNTAX_EXAMPLES = [
   { key: 'type', example: 'type:full' },
   { key: 'steps', example: 'dr:<=10' },
   { key: 'optimal', example: 'optimal:dr,htr' },
+  { key: 'improve', example: 'improve:>=2' },
   { key: 'niss', example: 'niss:yes' },
   { key: 'eoniss', example: 'eoniss:yes' },
 ]
@@ -565,10 +580,16 @@ useSeoMeta({ title: t('search.title') })
           </div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-3">
-          <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-            <input v-model="analyzedOnly" type="checkbox" class="text-indigo-500 focus:ring-indigo-200/50" @change="doAdvancedSubmissionSearch()">
-            {{ $t('search.analyzedOnly') }}
-          </label>
+          <div class="flex flex-wrap gap-x-4 gap-y-1">
+            <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+              <input v-model="analyzedOnly" type="checkbox" class="text-indigo-500 focus:ring-indigo-200/50" @change="doAdvancedSubmissionSearch()">
+              {{ $t('search.analyzedOnly') }}
+            </label>
+            <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+              <input v-model="improvableOnly" type="checkbox" class="text-indigo-500 focus:ring-indigo-200/50" @change="doAdvancedSubmissionSearch()">
+              {{ $t('search.improvableOnly') }}
+            </label>
+          </div>
           <button type="submit" class="bg-indigo-500 hover:bg-indigo-600 text-white px-5 py-1.5 text-sm font-medium transition-colors">
             {{ $t('search.title') }}
           </button>

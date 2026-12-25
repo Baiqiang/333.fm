@@ -229,7 +229,7 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
             {{ $t('analysis.improvement.title') }}
           </div>
           <div v-for="(s, i) in analysis.improvement.steps" :key="i">
-            <span class="font-sans">{{ $t(`analysis.improvement.${s.method}`) }}</span> [{{ s.from }}] → {{ s.to || '∅' }}
+            <span class="font-sans">{{ $t(`analysis.improvement.${s.method}`, { slices: s.slices?.join('+') }) }}</span> [{{ s.from }}] → {{ s.to || '∅' }}
             <span class="text-gray-400">({{ s.moves }})</span>
           </div>
           <div class="text-gray-900 dark:text-gray-100">
