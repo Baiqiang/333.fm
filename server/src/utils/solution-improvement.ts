@@ -10,6 +10,8 @@
  *
  * - Left slices: half turns are replaced by fewer that solve all but one or two slices, e.g. most of a blockyfish by
  *   what completes it, and slice turns are then inserted to solve those.
+ *
+ * Only steps people can follow count: each changes few moves, with quarter turns of one axis unless it is very short.
  */
 
 import { Algorithm, Cube } from 'insertionfinder'
@@ -23,6 +25,9 @@ const MAX_DEPTH = 4
 const MAX_STATES = 1000
 /** Moves a solution may temporarily grow by between two steps. */
 const SLACK = 1
+/** Moves a single step may change for people to follow it, and when quarter turns of several axes are among them. */
+const MAX_CHANGED = 12
+const MAX_CHANGED_MIXED = 7
 
 /** `face * 4 + power` with faces U D R L F B and powers 1..3, as in insertionfinder. */
 type Move = number
@@ -259,6 +264,8 @@ function buildReplacements(): Replacements {
   return { bySequence, maxLength }
 }
 
+const quarterAxes = (moves: Move[]) => new Set(moves.filter(m => powerOf(m) !== 2).map(axisOf)).size
+
 /** Runs of parallel turns. */
 function blocksOf(moves: Turn[]): Turn[][] {
   const blocks: Turn[][] = []
@@ -336,6 +343,12 @@ const allStickers = (turn: (s: number) => number) => {
   return table
 }
 
+/** Whether slice turns may be inserted around these moves: few enough, with quarter turns of one axis, as within DR. */
+function insertable(between: Turn[]): boolean {
+  const moves = between.filter(t => !isSlice(t))
+  return moves.length <= MAX_CHANGED && quarterAxes(moves) <= 1
+}
+
 /** Where each move takes an edge sticker, by move. */
 const MOVE_STICKERS: number[][] = NORMALS.flatMap((n, face) =>
   powersOf(allStickers(s => (Math.floor(s / 6) === face || s % 6 === face ? turnSticker(s, n) : s))),
@@ -393,6 +406,7 @@ function withSlices(moves: Move[], maxLength: number): Move[][] {
             if (stickers.some((s, j) => reached[stickers.indexOf(slice[s])] !== slice[reached[j]])) continue
             const rotation = ROTATIONS[axis][4 - p]
             const middle = [...blocks.slice(0, i).flat(), ...inside]
+            if (!insertable(middle)) continue
             const result = reduce([
               ...head,
               moveOf(a, 4 - p),
@@ -484,7 +498,9 @@ function leavingSlices(moves: Move[], maxLength: number): Leaving[] {
           for (const to of leavings!.get(leavingKey(from)) ?? []) {
             if (to.length >= from.length) break
             const flip = moveCorner(0, from) ^ moveCorner(0, to)
-            const after = flipMoves([...outsideAfter, ...blocks.slice(end + 1).flat()], flip)
+            const after = [...outsideAfter, ...blocks.slice(end + 1).flat()]
+            // Otherwise all the later moves would be written for a turned cube.
+            if (keyOf(flipMoves(after, flip)) !== keyOf(after)) continue
             const result = reduce([...before, ...outsideBefore, ...to, ...after])
             if (result.length > maxLength) continue
             const slices: number[] = []
@@ -608,6 +624,9 @@ function insertSlices(turns: Turn[], start: number[], leaving: Leaving, maxLengt
       left.map((to, s) => (slices[s] === solved ? s : to)),
     )
     const insert = (inserted: Cut[]) => {
+      const [from, to] = inserted
+      const between = [...from.after, ...blocks.slice(from.block + 1, to?.block).flat(), ...(to?.before ?? [])]
+      if (!insertable(between)) return
       const result = blocks.flatMap((block, i) => {
         const cut = inserted.find(c => c.block === i)
         return cut ? [...cut.before, sliceTurn(cut.axis, cut.power), ...cut.after] : block
@@ -634,14 +653,41 @@ function insertSlices(turns: Turn[], start: number[], leaving: Leaving, maxLengt
 
 // -------------------------------------------------------------------------------------------------- search
 
-function difference(from: Move[], to: Move[]): { from: string; to: string } {
-  let start = 0
-  while (start < Math.min(from.length, to.length) && from[start] === to[start]) start++
-  let end = 0
-  while (end < Math.min(from.length, to.length) - start && from[from.length - 1 - end] === to[to.length - 1 - end])
-    end++
-  return { from: render(from.slice(start, from.length - end)), to: render(to.slice(start, to.length - end)) }
+/** Takes the moves both runs of parallel moves share out of them; whether nothing is left of either. */
+function dropShared(a: Move[], b: Move[]): boolean {
+  if (axisOf(a[0]) !== axisOf(b[0])) return false
+  for (const m of [...a]) {
+    if (!b.includes(m)) continue
+    a.splice(a.indexOf(m), 1)
+    b.splice(b.indexOf(m), 1)
+  }
+  return !a.length && !b.length
 }
+
+interface Change {
+  from: Move[]
+  to: Move[]
+}
+
+/** The part that changes. Parallel moves commute, so those that stay are left out wherever they are written. */
+function difference(from: Move[], to: Move[]): Change {
+  const a = blocksOf(from)
+  const b = blocksOf(to)
+  while (a.length && b.length && dropShared(a[0], b[0])) {
+    a.shift()
+    b.shift()
+  }
+  // The first runs may be partly dropped, or gone on one side only.
+  const [x, y] = [a, b].map(blocks => blocks.filter(block => block.length))
+  while (x.length && y.length && dropShared(x[x.length - 1], y[y.length - 1])) {
+    x.pop()
+    y.pop()
+  }
+  return { from: x.flat(), to: y.flat() }
+}
+
+const clear = ({ from, to }: Change) =>
+  Math.max(from.length, to.length) <= (quarterAxes([...from, ...to]) > 1 ? MAX_CHANGED_MIXED : MAX_CHANGED)
 
 interface State {
   moves: Move[]
@@ -652,10 +698,10 @@ interface State {
   unsolved?: boolean
 }
 
-/** Shortest solution reached by `withSlices` and `replaced`, or `start`. */
-function search(start: State): State {
+/** Shortest solution reached by `withSlices` and `replaced`, or `start`. Solutions may grow by `slack` in between. */
+function searchWithin(start: State, slack: number): State {
   const seen = new Set([keyOf(start.moves)])
-  const maxLength = start.moves.length + SLACK
+  const maxLength = start.moves.length + slack
   let best = start
   let frontier = [start]
   for (let depth = 0; depth < MAX_DEPTH && frontier.length && seen.size < MAX_STATES; depth++) {
@@ -664,6 +710,7 @@ function search(start: State): State {
       const add = (method: ImprovementMethod) => (moves: Move[]) => {
         const key = keyOf(moves)
         if (moves.length > maxLength || seen.size >= MAX_STATES || seen.has(key)) return
+        if (!clear(difference(state.moves, moves))) return
         seen.add(key)
         const found = { moves, method, previous: state }
         if (moves.length < best.moves.length) best = found
@@ -677,7 +724,39 @@ function search(start: State): State {
   return best
 }
 
-const changeSize = ({ from, to }: { from: string; to: string }) => from.length + to.length
+interface Step extends Change {
+  method: ImprovementMethod
+  slices?: SliceName[]
+  moves: number
+}
+
+/** The steps to a solution; one that makes it longer is told together with those that make up for it. */
+function stepsTo(state: State): Step[] {
+  const path: State[] = []
+  for (let s: State | null = state; s; s = s.previous) path.unshift(s)
+  const steps: Step[] = []
+  let from = path[0]
+  let methods = new Set<ImprovementMethod>()
+  let limit = from.moves.length
+  for (const s of path.slice(1)) {
+    methods.add(s.method!)
+    if (s.moves.length > limit) continue
+    const method = methods.size === 1 ? s.method! : 'replace'
+    const slices = method === 'leave' ? { slices: s.slices } : {}
+    steps.push({ method, ...slices, ...difference(from.moves, s.moves), moves: s.moves.length })
+    // Slices still to insert cost moves, up to the length before leaving them.
+    if (!s.unsolved) limit = s.moves.length
+    from = s
+    methods = new Set()
+  }
+  return steps
+}
+
+/** `searchWithin`, without growing when the steps told together would change too much. */
+function search(start: State): State {
+  const best = searchWithin(start, SLACK)
+  return stepsTo(best).every(clear) ? best : searchWithin(start, 0)
+}
 
 /** Shortest solution reached by leaving slices and inserting them, or `state`. */
 function leaveAndInsert(state: State): State {
@@ -701,7 +780,9 @@ function leaveAndInsert(state: State): State {
       )
       // Of the shortest ones, the easiest to follow: fewest slices, then smallest changes.
       const changes = [state.moves, leaving.moves, ...solutions]
-      const size = changes.slice(1).reduce((sum, moves, i) => sum + changeSize(difference(changes[i], moves)), 0)
+      const differences = changes.slice(1).map((moves, i) => difference(changes[i], moves))
+      if (!differences.every(clear)) continue
+      const size = differences.reduce((sum, { from, to }) => sum + from.length + to.length, 0)
       const score = [found.moves.length, solutions.length, size]
       const at = score.findIndex((n, i) => n !== bestScore[i])
       if (at < 0 || score[at] > bestScore[at]) continue
@@ -722,27 +803,7 @@ function improve(start: State): State {
   }
 }
 
-/** The steps to a solution; one that makes it longer is told together with those that make up for it. */
-function stepsTo(state: State): AnalysisImprovement['steps'] {
-  const path: State[] = []
-  for (let s: State | null = state; s; s = s.previous) path.unshift(s)
-  const steps: AnalysisImprovement['steps'] = []
-  let from = path[0]
-  let methods = new Set<ImprovementMethod>()
-  let limit = from.moves.length
-  for (const s of path.slice(1)) {
-    methods.add(s.method!)
-    if (s.moves.length > limit) continue
-    const method = methods.size === 1 ? s.method! : 'replace'
-    const slices = method === 'leave' && s.slices ? { slices: s.slices } : {}
-    steps.push({ method, ...slices, ...difference(from.moves, s.moves), moves: s.moves.length })
-    // Slices still to insert cost moves, up to the length before leaving them.
-    if (!s.unsolved) limit = s.moves.length
-    from = s
-    methods = new Set()
-  }
-  return steps
-}
+const told = ({ from, to, ...step }: Step) => ({ ...step, from: render(from), to: render(to) })
 
 /** Shortest solution found for a full solve; null when none is shorter or the solution doesn't solve the scramble. */
 export function improveSolution(scramble: string, solution: string): AnalysisImprovement | null {
@@ -777,5 +838,10 @@ export function improveSolution(scramble: string, solution: string): AnalysisImp
     })
     .sort((a, b) => a.best.moves.length - b.best.moves.length || a.steps.length - b.steps.length)
   if (best === start || !solves(best.moves)) return null
-  return { solution: render(best.moves), moves: best.moves.length, originalMoves: original.length, steps }
+  return {
+    solution: render(best.moves),
+    moves: best.moves.length,
+    originalMoves: original.length,
+    steps: steps.map(told),
+  }
 }

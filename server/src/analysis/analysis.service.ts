@@ -34,14 +34,14 @@ import { allCancellingFinishes, solveCancellingFinish, solveFreeFinish } from '@
 import { improveSolution } from '@/utils/solution-improvement'
 
 /** Bump when the parser or the stored fields change, so the backfill re-analyzes old rows. */
-export const ANALYSIS_VERSION = 29
+export const ANALYSIS_VERSION = 30
 /**
  * `ANALYSIS_VERSION` at the last change of the optimal solutions (solvers, checkpoints) and of the improvements.
  * They take nearly all the time of an analysis, so the backfill keeps those stored since then when their input is
  * the same. Set to the new version when changing how they are computed.
  */
 const OPTIMALS_VERSION = 28
-const IMPROVEMENT_VERSION = 29
+const IMPROVEMENT_VERSION = 30
 
 /** Stored optimal finishes per step, one per slice-equivalence class. */
 const MAX_FINISH_CLASSES = 30
