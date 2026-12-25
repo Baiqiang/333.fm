@@ -483,8 +483,16 @@ function namedMarkers(s: string): string {
   return s
 }
 
+/** Invisible characters pasted along with the text. U+200D stays: it joins emoji. */
+const INVISIBLE = /[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\uFEFF]/g
+/** Other ways to write `//`: parallel signs, full-width slashes and backslashes. */
+const LABEL_SEPARATOR = /[∥‖]|[／⁄∕]{2}|\\{2}/g
+
 function normalizeText(s: string): string {
   return namedMarkers(s
+    .replace(INVISIBLE, '')
+    .replace(LABEL_SEPARATOR, '//')
+    .replace(/／/g, '/')
     .replace(/[‘’`′´＇]/g, '\'')
     .replace(/（/g, '(')
     .replace(/）/g, ')')
