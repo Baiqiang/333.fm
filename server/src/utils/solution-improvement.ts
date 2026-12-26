@@ -3,8 +3,8 @@
  *
  * - Slice moves: a slice turn inserted at one place and undone at another, wherever the moves in between leave
  *   the edges of that slice in the same cycle. The moves in between are turned by the slice.
- * - Equal sequences: the 5-7 move identities below, in every orientation, mirrored, inverted and in both
- *   directions. Each one is checked on a cube when the table is built.
+ * - Equal sequences: the 5-7 move identities below and halves of 10-14 move sequences that do nothing, in every
+ *   orientation, mirrored, inverted and in both directions. Each one is checked on a cube when the table is built.
  *
  * Both are applied repeatedly (breadth-first), cancelling the whole solution after each one.
  *
@@ -203,6 +203,23 @@ function writtenIdentities(): Pair[] {
   return [...conjugates, ...others]
 }
 
+/** Sequences that do nothing: read from any move, either half equals the other one inverted. */
+function halvedIdentities(): Pair[] {
+  const identities = [
+    "U' F' U L F2 D F D' L' F2",
+    "B U' B' U R' U F R' F' R U' R",
+    "B D2 L B' L F U2 B' U2 L' B L' F' D2",
+  ]
+  return identities.flatMap(written => {
+    const moves = parse(written)
+    const length = moves.length / 2
+    return moves.map((_, i): Pair => {
+      const turned = [...moves.slice(i), ...moves.slice(0, i)]
+      return [turned.slice(0, length), invert(turned.slice(length))]
+    })
+  })
+}
+
 /** The 48 symmetries, as face permutations; mirrored ones also invert the moves. */
 function symmetries(): ((moves: Move[]) => Move[])[] {
   const generators = [
@@ -243,7 +260,13 @@ function buildReplacements(): Replacements {
     bySequence.set(key, [...(bySequence.get(key) ?? []), to])
     maxLength = Math.max(maxLength, from.length)
   }
-  for (const pair of [...swappedTriples(), ...facePairIdentities(), ...reversedTriples(), ...writtenIdentities()]) {
+  for (const pair of [
+    ...swappedTriples(),
+    ...facePairIdentities(),
+    ...reversedTriples(),
+    ...writtenIdentities(),
+    ...halvedIdentities(),
+  ]) {
     for (const map of maps) {
       const [a, b] = pair.map(map)
       for (const [x, y] of [
