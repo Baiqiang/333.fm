@@ -3,8 +3,8 @@
  *
  * - Slice moves: a slice turn inserted at one place and undone at another, wherever the moves in between leave
  *   the edges of that slice in the same cycle. The moves in between are turned by the slice.
- * - Equal sequences: the 5-7 move identities below and halves of 10-14 move sequences that do nothing, in every
- *   orientation, mirrored, inverted and in both directions. Each one is checked on a cube when the table is built.
+ * - Equal sequences: halves of the 10-14 move sequences below that do nothing, in every orientation, mirrored,
+ *   inverted and in both directions. Each one is checked on a cube when the table is built.
  *
  * Both are applied repeatedly (breadth-first), cancelling the whole solution after each one.
  *
@@ -14,6 +14,7 @@
  * Only steps people can follow count: each changes few moves, with quarter turns of one axis unless it is very short.
  */
 
+import type { ImprovementRule } from '@333fm/utils'
 import { Algorithm, Cube } from 'insertionfinder'
 
 import type { AnalysisImprovement } from '@/entities/submission-analyses.entity'
@@ -34,7 +35,6 @@ type Move = number
 
 const FACES = 'UDRLFB'
 const SUFFIXES = ['', '', '2', "'"]
-const QUARTERS = [1, 3]
 const POWERS = [1, 2, 3]
 const AXES = [0, 1, 2]
 const SLICE_NAMES: SliceName[] = ['E', 'M', 'S']
@@ -44,7 +44,6 @@ const powerOf = (m: Move) => m & 3
 const axisOf = (m: Move) => m >> 3
 const moveOf = (face: number, power: number): Move => (face << 2) | (power & 3)
 const half = (face: number) => moveOf(face, 2)
-const opposite = (face: number) => face ^ 1
 const facesOf = (axis: number) => [axis * 2, axis * 2 + 1]
 const inverseMove = (m: Move) => moveOf(faceOf(m), 4 - powerOf(m))
 const invert = (s: Move[]) => s.map(inverseMove).reverse()
@@ -97,122 +96,108 @@ function perpendicularFaces(): [number, number][] {
   return faces.flatMap(x => faces.filter(y => x >> 1 !== y >> 1).map((y): [number, number] => [x, y]))
 }
 
-/** `[X2 Y X2] [Y2 X Y2]` swapped, where exactly one of the two pairs of neighbours turns the same face. */
-function swappedTriples(): Pair[] {
-  const out: Pair[] = []
-  const bits = [0, 1]
-  for (const a of AXES)
-    for (const b of AXES.filter(axis => axis !== a))
-      for (const x1 of facesOf(a))
-        for (const x2 of facesOf(a))
-          for (const y1 of facesOf(b))
-            for (const y3 of facesOf(b))
-              for (const same of bits) {
-                const y2 = same ? y1 : opposite(y1)
-                const x3 = same ? opposite(x2) : x2
-                for (const p of POWERS)
-                  for (const q of POWERS) {
-                    const swap = (moves: Move[], turned: boolean) =>
-                      turned ? [half(opposite(faceOf(moves[0]))), moves[1], half(opposite(faceOf(moves[2])))] : moves
-                    const first = [half(x1), moveOf(y1, p), half(x2)]
-                    const second = [half(y2), moveOf(x3, q), half(y3)]
-                    out.push([
-                      [...first, ...second],
-                      [...swap(second, x1 !== x2), ...swap(first, y2 !== y3)],
-                    ])
-                  }
-              }
-  return out
-}
+/**
+ * Sequences that do nothing, by rule, one of each up to orientation, mirroring, inversion and where it starts. Any
+ * part of one equals the rest inverted; the parts used are the halves, or nearly halves for odd lengths.
+ */
+const NULL_SEQUENCES: [ImprovementRule, ReplaceMethod, string[]][] = [
+  [
+    'R1',
+    'replace',
+    [
+      "U2 R U2 L2 U R2 D2 R' D2 R2 U' L2",
+      "U2 R U2 L2 U2 R2 D2 R' D2 R2 U2 L2",
+      "U2 R2 U2 L2 U R2 D2 R2 D2 R2 U' L2",
+      "U2 R U2 R2 D R2 U2 R' U2 R2 D' R2",
+      "U2 R U2 R2 D2 R2 U2 R' U2 R2 D2 R2",
+      "U2 R2 U2 R2 D R2 U2 R2 U2 R2 D' R2",
+      "U2 R D2 L2 D R2 U2 R' D2 L2 D' R2",
+      "U2 R D2 L2 D2 R2 U2 R' D2 L2 D2 R2",
+    ],
+  ],
+  ['R2', 'replace', ["U2 R2 U' D2 R2 D2 R2 U2 L2 U' R2 U2 L2"]],
+  [
+    'R3',
+    'replace',
+    [
+      "R2 F2 L2 U R2 F2 R2 L2 F2 L2 U' R2 F2 L2",
+      "R2 F2 L2 U R2 B2 R2 L2 B2 L2 U' R2 F2 L2",
+      "R2 F2 L2 U L2 F2 R2 L2 F2 R2 U' R2 F2 L2",
+      "R2 F2 L2 U L2 B2 R2 L2 B2 R2 U' R2 F2 L2",
+      "R2 F2 L2 U F2 R2 F2 B2 R2 B2 U' R2 F2 L2",
+      "R2 F2 L2 U F2 L2 F2 B2 L2 B2 U' R2 F2 L2",
+      "R2 F2 L2 U B2 R2 F2 B2 R2 F2 U' R2 F2 L2",
+      "R2 F2 L2 U B2 L2 F2 B2 L2 F2 U' R2 F2 L2",
+    ],
+  ],
+  ['R4', 'replace', ["U F2 B' D2 F2 B U' B' U F2 D2 F2 U' B"]],
+  ['R5', 'replace', ["U B R F R' B' U' B U R F' R' U' B'", "U B R F2 R' B' U' B U R F2 R' U' B'"]],
+  ['R6', 'replace', ["U B L' B' L U B' U' B L U' L'"]],
+  ['R7', 'halfNull', ["U' F' U L F2 D F D' L' F2"]],
+  ['R8', 'halfNull', ["B U' B' U R' U F R' F' R U' R"]],
+  ['R9', 'halfNull', ["B D2 L B' L F U2 B' U2 L' B L' F' D2"]],
+  // A quarter turn, half turns and a quarter turn equal to another, e.g. `R U2 R2 F2 L = L' U2 L2 F2 R'`: all of
+  // them with up to four half turns. Only what inserting a slice doesn't do, e.g. not `R U2 R2 U2 R = L F2 R2 F2 R2 L'`.
+  [
+    'R10',
+    'blockySlice',
+    [
+      "R U2 R2 U2 R' L F2 R2 F2 L'",
+      "R' L2 F2 R2 F2 R2 L2 B2 R2 B2 R'",
+      'F U2 R2 U2 F2 B2 D2 L2 D2 F B2',
+      "F U2 R2 D2 F' B R2 U2 L2 B'",
+      'F R2 D2 L2 F2 B2 R2 U2 L2 F B2',
+      'R U2 R2 D2 R2 L2 U2 R2 D2 R L2',
+      "R U2 R2 F2 D2 R' L B2 D2 R2 F2 L'",
+      "U2 F' B' U2 B2 L2 F' B' L2 F2",
+    ],
+  ],
+]
 
-function facePairIdentities(): Pair[] {
-  return perpendicularFaces().flatMap(([x, y]) => {
-    const [x2, y2, ox2, oy2] = [half(x), half(y), half(opposite(x)), half(opposite(y))]
-    const out: Pair[] = []
-    for (const p of QUARTERS) {
-      const turn = moveOf(x, p)
-      out.push([
-        [turn, y2, turn, ox2, turn, oy2],
-        [turn, oy2, turn, ox2, turn, y2],
-      ])
-      // A H A = B H B with A = X2 Y2 X̄2 and B = Ȳ2 X2 Y2.
-      for (const face of [x, y]) {
-        const middle = moveOf(face, p)
-        out.push([
-          [x2, y2, ox2, middle, x2, y2, ox2],
-          [oy2, x2, y2, middle, oy2, x2, y2],
-        ])
-      }
-    }
-    for (const p of POWERS)
-      for (const q of POWERS) {
-        const five = [x2, oy2, moveOf(x, p), y2, ox2]
-        out.push([
-          [...five, moveOf(y, q)],
-          [moveOf(y, q), ...five],
-        ])
-      }
-    return out
-  })
-}
+const MAX_ENCLOSED_HALVES = 4
 
-/** `[X2 Y2 X̄2] Z [X2 Y2 X̄2]` with both triples reversed. */
-function reversedTriples(): Pair[] {
-  const out: Pair[] = []
-  for (const axis of AXES) {
-    const triples = perpendicularFaces()
-      .filter(([x, y]) => x >> 1 !== axis && y >> 1 !== axis)
-      .map(([x, y]) => [half(x), half(y), half(opposite(x))])
-    for (const face of facesOf(axis))
-      for (const p of QUARTERS)
-        for (const a of triples)
-          for (const b of triples)
-            out.push([
-              [...a, moveOf(face, p), ...b],
-              [...invert(a), moveOf(face, p), ...invert(b)],
-            ])
+/**
+ * Every quarter turn, half turns and quarter turn equal to another, also those whose sequence that does nothing turns
+ * a face twice, e.g. `R U2 R2 U2 R = L F2 R2 F2 R2 L'`.
+ */
+function enclosedHalves(): Pair[] {
+  const quarters = [0, 1, 2, 3, 4, 5].flatMap(face => [moveOf(face, 1), moveOf(face, 3)])
+  const byCube = new Map<string, Move[][]>()
+  const extend = (halves: Move[]) => {
+    for (const first of quarters)
+      for (const last of quarters) {
+        const moves = [first, ...halves, last]
+        if (keyOf(reduce(moves)) !== keyOf(moves)) continue
+        const key = cubeKey(moves)
+        byCube.set(key, [...(byCube.get(key) ?? []), moves])
+      }
+    if (halves.length === MAX_ENCLOSED_HALVES) return
+    for (const face of [0, 1, 2, 3, 4, 5])
+      if (!halves.length || face >> 1 !== axisOf(halves[halves.length - 1])) extend([...halves, half(face)])
   }
+  extend([])
+  return [...byCube.values()].flatMap(same => same.flatMap((a, i) => same.slice(i + 1).map((b): Pair => [a, b])))
+}
+
+/** The sequence with its parallel moves in either order, those at the end and start too. */
+function orders(moves: Move[]): Move[][] {
+  let out = [moves]
+  moves.forEach((m, i) => {
+    const j = (i + 1) % moves.length
+    if (axisOf(m) !== axisOf(moves[j]) || faceOf(m) === faceOf(moves[j])) return
+    out = out.flatMap(s => {
+      const swapped = [...s]
+      ;[swapped[i], swapped[j]] = [s[j], s[i]]
+      return [s, swapped]
+    })
+  })
   return out
 }
 
-function writtenIdentities(): Pair[] {
-  const conjugates = [
-    ["U B'", 'F2 D2 F2'],
-    ["U B'", 'D2 F2 D2'],
-    ["U' B", 'F2 D2 F2'],
-    ["U' B", 'D2 F2 D2'],
-    ...['', '2', "'"].flatMap(p => [
-      ['U B', `R F${p} R'`],
-      ['U B', `L D${p} L'`],
-      ["U' B'", `R' D${p} R`],
-      ["U' B'", `L' F${p} L`],
-    ]),
-  ].map(([setup, middle]): Pair => {
-    const [x, y] = parse(setup)
-    return [
-      [x, y, ...parse(middle), inverseMove(y), inverseMove(x)],
-      [y, x, ...parse(middle), inverseMove(x), inverseMove(y)],
-    ]
-  })
-  const others = [
-    ["U B L' B' L U", "L U L' B' U B"],
-    ["U B U' L' B L", "B L U' L' U B"],
-    ["U2 F' B' U2 B2", 'F2 L2 F B L2'],
-    ['U2 F B U2 B2', "F2 R2 F' B' R2"],
-  ].map(([a, b]): Pair => [parse(a), parse(b)])
-  return [...conjugates, ...others]
-}
-
-/** Sequences that do nothing: read from any move, either half equals the other one inverted. */
-function halvedIdentities(): Pair[] {
-  const identities = [
-    "U' F' U L F2 D F D' L' F2",
-    "B U' B' U R' U F R' F' R U' R",
-    "B D2 L B' L F U2 B' U2 L' B L' F' D2",
-  ]
-  return identities.flatMap(written => {
-    const moves = parse(written)
-    const length = moves.length / 2
+/** Read from any move, the first (nearly) half of a sequence that does nothing equals the rest inverted. */
+function halved(written: string): Pair[] {
+  return orders(parse(written)).flatMap(moves => {
+    const length = moves.length >> 1
     return moves.map((_, i): Pair => {
       const turned = [...moves.slice(i), ...moves.slice(0, i)]
       return [turned.slice(0, length), invert(turned.slice(length))]
@@ -241,49 +226,54 @@ function symmetries(): ((moves: Move[]) => Move[])[] {
   ])
 }
 
+type ReplaceMethod = Extract<ImprovementMethod, 'replace' | 'halfNull' | 'blockySlice'>
+
+interface Replacement {
+  moves: Move[]
+  method: ReplaceMethod
+  rule: ImprovementRule
+}
+
 interface Replacements {
-  bySequence: Map<string, Move[][]>
+  bySequence: Map<string, Replacement[]>
   maxLength: number
 }
 
 let replacements: Replacements | null = null
 
 function buildReplacements(): Replacements {
-  const bySequence = new Map<string, Move[][]>()
+  const bySequence = new Map<string, Replacement[]>()
   const seen = new Set<string>()
   const maps = symmetries()
   let maxLength = 0
-  const add = (from: Move[], to: Move[]) => {
+  const add = (from: Move[], to: Move[], method: ReplaceMethod, rule: ImprovementRule) => {
     // Sequences of half turns only are left out: swapping them is what HTR finishes are searched for.
     if (from.every(m => powerOf(m) === 2)) return
     const key = keyOf(from)
-    bySequence.set(key, [...(bySequence.get(key) ?? []), to])
+    bySequence.set(key, [...(bySequence.get(key) ?? []), { moves: to, method, rule }])
     maxLength = Math.max(maxLength, from.length)
   }
-  for (const pair of [
-    ...swappedTriples(),
-    ...facePairIdentities(),
-    ...reversedTriples(),
-    ...writtenIdentities(),
-    ...halvedIdentities(),
-  ]) {
-    for (const map of maps) {
-      const [a, b] = pair.map(map)
-      for (const [x, y] of [
-        [a, b],
-        [invert(a), invert(b)],
-      ]) {
-        const [from, to] = [reduce(x), reduce(y)]
-        const [k, l] = [keyOf(from), keyOf(to)]
-        if (k === l || seen.has(`${k}>${l}`)) continue
-        seen.add(`${k}>${l}`)
-        seen.add(`${l}>${k}`)
-        if (cubeKey(from) !== cubeKey(to)) throw new Error(`Not equal: ${render(from)} = ${render(to)}`)
-        add(from, to)
-        add(to, from)
-      }
-    }
+  const addPair = (x: Move[], y: Move[], method: ReplaceMethod, rule: ImprovementRule) => {
+    const [from, to] = [reduce(x), reduce(y)]
+    const [k, l] = [keyOf(from), keyOf(to)]
+    if (k === l || seen.has(`${k}>${l}`)) return
+    seen.add(`${k}>${l}`)
+    seen.add(`${l}>${k}`)
+    if (cubeKey(from) !== cubeKey(to)) throw new Error(`Not equal: ${render(from)} = ${render(to)}`)
+    // A blockyfish with a slice only where inserting a slice doesn't already do it.
+    const bySlice = (a: Move[], b: Move[]) => withSlices(a, b.length).some(m => keyOf(m) === keyOf(b))
+    if (method === 'blockySlice' && (bySlice(from, to) || bySlice(to, from))) return
+    add(from, to, method, rule)
+    add(to, from, method, rule)
   }
+  for (const [rule, method, sequences] of NULL_SEQUENCES)
+    for (const pair of sequences.flatMap(halved))
+      for (const map of maps) {
+        const [a, b] = pair.map(map)
+        addPair(a, b, method, rule)
+        addPair(invert(a), invert(b), method, rule)
+      }
+  for (const [a, b] of enclosedHalves()) addPair(a, b, 'blockySlice', 'R10')
   return { bySequence, maxLength }
 }
 
@@ -310,18 +300,22 @@ const splits = (block: Move[]): [inside: Move[], outside: Move[]][] =>
         [[block[1]], [block[0]]],
       ]
 
-function replaced(moves: Move[]): Move[][] {
+function replaced(moves: Move[]): Replacement[] {
   const { bySequence, maxLength } = (replacements ??= buildReplacements())
   const blocks = blocksOf(moves)
-  const out: Move[][] = []
+  const out: Replacement[] = []
   blocks.forEach((block, start) => {
     const before = blocks.slice(0, start).flat()
     for (const [first, outsideBefore] of splits(block)) {
       const inside = [...first]
       for (let end = start + 1; end < blocks.length && inside.length < maxLength; end++) {
         for (const [last, outsideAfter] of splits(blocks[end])) {
-          for (const to of bySequence.get(keyOf([...inside, ...last])) ?? [])
-            out.push(reduce([...before, ...outsideBefore, ...to, ...outsideAfter, ...blocks.slice(end + 1).flat()]))
+          for (const { moves: to, method, rule } of bySequence.get(keyOf([...inside, ...last])) ?? [])
+            out.push({
+              moves: reduce([...before, ...outsideBefore, ...to, ...outsideAfter, ...blocks.slice(end + 1).flat()]),
+              method,
+              rule,
+            })
         }
         inside.push(...blocks[end])
       }
@@ -715,14 +709,18 @@ const clear = ({ from, to }: Change) =>
 interface State {
   moves: Move[]
   method: ImprovementMethod | null
+  rule?: ImprovementRule
   previous: State | null
   slices?: SliceName[]
   /** Not solved yet: slices are left. */
   unsolved?: boolean
 }
 
-/** Shortest solution reached by `withSlices` and `replaced`, or `start`. Solutions may grow by `slack` in between. */
-function searchWithin(start: State, slack: number): State {
+/**
+ * Shortest solution reached by `withSlices` and `replaced`, or `start`. Solutions may grow by `slack` in between.
+ * `blockySlice` replacements are many and would use up the states before longer paths are reached without them.
+ */
+function searchWithin(start: State, slack: number, blockySlice: boolean): State {
   const seen = new Set([keyOf(start.moves)])
   const maxLength = start.moves.length + slack
   let best = start
@@ -730,17 +728,18 @@ function searchWithin(start: State, slack: number): State {
   for (let depth = 0; depth < MAX_DEPTH && frontier.length && seen.size < MAX_STATES; depth++) {
     const next: State[] = []
     for (const state of frontier) {
-      const add = (method: ImprovementMethod) => (moves: Move[]) => {
+      const add = (moves: Move[], method: ImprovementMethod, rule?: ImprovementRule) => {
         const key = keyOf(moves)
         if (moves.length > maxLength || seen.size >= MAX_STATES || seen.has(key)) return
         if (!clear(difference(state.moves, moves))) return
         seen.add(key)
-        const found = { moves, method, previous: state }
+        const found = { moves, method, rule, previous: state }
         if (moves.length < best.moves.length) best = found
         next.push(found)
       }
-      withSlices(state.moves, maxLength).forEach(add('slice'))
-      replaced(state.moves).forEach(add('replace'))
+      for (const moves of withSlices(state.moves, maxLength)) add(moves, 'slice')
+      for (const r of replaced(state.moves))
+        if (blockySlice || r.method !== 'blockySlice') add(r.moves, r.method, r.rule)
     }
     frontier = next
   }
@@ -749,6 +748,8 @@ function searchWithin(start: State, slack: number): State {
 
 interface Step extends Change {
   method: ImprovementMethod
+  methods?: ImprovementMethod[]
+  rules?: ImprovementRule[]
   slices?: SliceName[]
   moves: number
 }
@@ -760,25 +761,33 @@ function stepsTo(state: State): Step[] {
   const steps: Step[] = []
   let from = path[0]
   let methods = new Set<ImprovementMethod>()
+  let rules = new Set<ImprovementRule>()
   let limit = from.moves.length
   for (const s of path.slice(1)) {
     methods.add(s.method!)
+    if (s.rule) rules.add(s.rule)
     if (s.moves.length > limit) continue
     const method = methods.size === 1 ? s.method! : 'replace'
+    const mixed = methods.size === 1 ? {} : { methods: [...methods] }
+    const ruled = rules.size ? { rules: [...rules] } : {}
     const slices = method === 'leave' ? { slices: s.slices } : {}
-    steps.push({ method, ...slices, ...difference(from.moves, s.moves), moves: s.moves.length })
+    steps.push({ method, ...mixed, ...ruled, ...slices, ...difference(from.moves, s.moves), moves: s.moves.length })
     // Slices still to insert cost moves, up to the length before leaving them.
     if (!s.unsolved) limit = s.moves.length
     from = s
     methods = new Set()
+    rules = new Set()
   }
   return steps
 }
 
-/** `searchWithin`, without growing when the steps told together would change too much. */
+/** `searchWithin` with and without `blockySlice`, without growing when the steps told together change too much. */
 function search(start: State): State {
-  const best = searchWithin(start, SLACK)
-  return stepsTo(best).every(clear) ? best : searchWithin(start, 0)
+  const [without, withBlockySlice] = [false, true].map(blockySlice => {
+    const best = searchWithin(start, SLACK, blockySlice)
+    return stepsTo(best).every(clear) ? best : searchWithin(start, 0, blockySlice)
+  })
+  return withBlockySlice.moves.length < without.moves.length ? withBlockySlice : without
 }
 
 /** Shortest solution reached by leaving slices and inserting them, or `state`. */

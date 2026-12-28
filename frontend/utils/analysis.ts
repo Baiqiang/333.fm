@@ -1,5 +1,11 @@
 export type AnalysisStepKind = 'seo' | 'drx' | 'htrx' | 'eo' | 'rzp' | 'dr' | 'htr' | 'finish' | 'other'
 
+/**
+ * How an improvement step changes the solution. Equal sequences: `replace` for the written identities, `halfNull` for
+ * half of a sequence that does nothing, `blockySlice` for quarter turns around half turns.
+ */
+export type ImprovementMethod = 'slice' | 'replace' | 'leave' | 'halfNull' | 'blockySlice'
+
 /** How the solution solves a slice left by the skeleton. */
 export interface AnalysisInsert {
   /** One slice, or both of a double slice when their moves can't be told apart. */
@@ -85,8 +91,20 @@ export interface SubmissionAnalysis {
     solution: string
     moves: number
     originalMoves: number
-    /** `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert. */
-    steps: { method: 'slice' | 'replace' | 'leave', slices?: string[], from: string, to: string, moves: number }[]
+    /**
+     * `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert (a blockyfish).
+     * A step told together with others that make up for it is `replace`, with all of their `methods`.
+     */
+    steps: {
+      method: ImprovementMethod
+      methods?: ImprovementMethod[]
+      /** Families of the equal sequences used, numbered in `IMPROVEMENT_RULES`. */
+      rules?: string[]
+      slices?: string[]
+      from: string
+      to: string
+      moves: number
+    }[]
   } | null
   steps: AnalysisStep[]
 }

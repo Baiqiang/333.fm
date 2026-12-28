@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { NullableFacet, SearchFacet } from '@333fm/utils'
-import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, NONE_FILTER_VALUE, removeQueryFilters } from '@333fm/utils'
+import { ANALYSIS_FILTER_KEYS, countFilterValue, extractAnalysisFilters, FACET_FILTER_KEYS, IMPROVEMENT_RULES, NONE_FILTER_VALUE, removeQueryFilters } from '@333fm/utils'
 
 const { t } = useI18n()
 const { timezone } = useDateTime()
@@ -149,6 +149,7 @@ const SYNTAX_EXAMPLES = [
   { key: 'steps', example: 'dr:<=10' },
   { key: 'optimal', example: 'optimal:dr,htr' },
   { key: 'improve', example: 'improve:>=2' },
+  { key: 'rule', example: 'rule:R10' },
   { key: 'niss', example: 'niss:yes' },
   { key: 'eoniss', example: 'eoniss:yes' },
 ]
@@ -449,6 +450,20 @@ useSeoMeta({ title: t('search.title') })
           <code class="text-indigo-600 dark:text-indigo-300 shrink-0">{{ item.example }}</code>
           <span class="text-gray-500">{{ $t(`search.syntaxHelp.${item.key}`) }}</span>
         </button>
+        <div class="sm:col-span-2 mt-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+          <div class="text-gray-500 mb-1">
+            {{ $t('search.rules') }}
+          </div>
+          <button
+            v-for="rule in IMPROVEMENT_RULES"
+            :key="rule.id"
+            class="flex items-baseline gap-2 w-full text-left hover:bg-indigo-50 dark:hover:bg-indigo-950 px-1"
+            @click="addExample(`rule:${rule.id}`)"
+          >
+            <code class="text-indigo-600 dark:text-indigo-300 shrink-0 w-8">{{ rule.id }}</code>
+            <code class="text-gray-600 dark:text-gray-400">{{ rule.example }}</code>
+          </button>
+        </div>
       </div>
     </TransitionExpand>
     <p v-if="invalidFilters.length" class="text-sm text-orange-600 mt-1">

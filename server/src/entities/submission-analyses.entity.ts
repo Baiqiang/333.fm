@@ -1,3 +1,4 @@
+import type { ImprovementRule } from '@333fm/utils'
 import { Column, Entity, Index, JoinColumn, OneToOne, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 import { Submissions } from './submissions.entity'
@@ -35,8 +36,16 @@ export interface AnalysisImprovement {
   /** Moves of the submitted solution, after cancelling. */
   originalMoves: number
   steps: {
-    /** `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert. */
-    method: 'slice' | 'replace' | 'leave'
+    /**
+     * `leave`: half turns replaced by fewer that leave `slices`, which the next steps insert (a blockyfish).
+     * Equal sequences: `replace` for the written identities, `halfNull` for half of a sequence that does nothing,
+     * `blockySlice` for quarter turns around half turns (e.g. `R U2 R2 F2 L = L' U2 L2 F2 R'`). A step told
+     * together with others that make up for it is `replace`, with all of their `methods`.
+     */
+    method: 'slice' | 'replace' | 'leave' | 'halfNull' | 'blockySlice'
+    methods?: ('slice' | 'replace' | 'leave' | 'halfNull' | 'blockySlice')[]
+    /** Families of the equal sequences used, numbered in `IMPROVEMENT_RULES`. */
+    rules?: ImprovementRule[]
     slices?: ('M' | 'E' | 'S')[]
     /** The part of the solution that changes, and what it becomes after cancelling. */
     from: string

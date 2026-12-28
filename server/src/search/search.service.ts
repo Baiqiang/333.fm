@@ -242,6 +242,12 @@ export class SearchService {
     this.applyNumeric(qb, 'a.htr_moves', filters.htr, 'htr')
     if (typeof filters.improve === 'boolean') qb.andWhere(`${SAVED_MOVES} IS ${filters.improve ? 'NOT NULL' : 'NULL'}`)
     else this.applyNumeric(qb, SAVED_MOVES, filters.improve, 'improve')
+    filters.rule?.forEach((rule, i) =>
+      qb.andWhere(
+        `JSON_SEARCH(a.improvement, 'one', :rule${i}, NULL, '$.steps[*].rules', '$.steps[*].method', '$.steps[*].methods') IS NOT NULL`,
+        { [`rule${i}`]: rule },
+      ),
+    )
     for (const facet of filters.missing ?? []) qb.andWhere(`a.${FACET_COLUMNS[facet]} IS NULL`)
     for (const step of filters.optimal ?? []) {
       if (step === 'dr') qb.andWhere('a.optimal_dr IS NOT NULL AND a.dr_step_moves <= a.optimal_dr')

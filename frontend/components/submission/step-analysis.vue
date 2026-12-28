@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { IMPROVEMENT_RULES } from '@333fm/utils'
+
 const props = defineProps<{
   analysis: SubmissionAnalysis
 }>()
 const { t } = useI18n()
 const user = useUser()
 const showDetails = ref(false)
+
+const ruleExample = (rule: string) => IMPROVEMENT_RULES.find(r => r.id === rule)?.example
 
 const reportDialog = useConfirmDialog()
 const reportNote = ref('')
@@ -44,6 +48,19 @@ const afterDR = computed(() => {
   if (!steps.some(s => s.kind === 'htr' || s.kind === 'finish'))
     return null
   return finalMoves !== null && drMoves !== null && props.analysis.outcome !== 'dr-merged' ? finalMoves - drMoves : null
+})
+
+const afterRzpStat = computed(() => {
+  const { drStepMoves, optimalDr } = props.analysis
+  return drStepMoves !== null && optimalDr !== null ? t('analysis.afterRzp', { moves: drStepMoves, optimal: optimalDr }) : null
+})
+const afterDRStat = computed(() => {
+  const { optimalDrFinish, optimalDrFinishFree } = props.analysis
+  if (afterDR.value === null || optimalDrFinish === null)
+    return null
+  return optimalDrFinishFree !== null
+    ? t('analysis.afterDRFree', { moves: afterDR.value, optimal: optimalDrFinishFree, inDR: optimalDrFinish })
+    : t('analysis.afterDR', { moves: afterDR.value, optimal: optimalDrFinish })
 })
 
 /** Optimal move count of a step and whether the user matched it. */
@@ -212,97 +229,127 @@ const solutionsDialog = ref<(typeof solutions.value)[number] | null>(null)
       </button>
     </div>
     <TransitionHeight>
-      <div v-if="showDetails" class="mt-1 space-y-1 border-l-2 border-indigo-200 dark:border-indigo-800 pl-2">
-        <div v-for="(step, i) in steps" :key="i" class="font-mono">
-          {{ formatAnalysisMoves(step.normal, step.inverse) }}
-          <span class="text-gray-400">//{{ step.unsolved ? step.detail ?? '' : `${step.kind === 'dr' && analysis.outcome === 'dr-merged' ? analysisStepComment('htr', null) : analysisStepComment(step.kind, step.kind === 'eo' ? analysis.eoAxis : analysis.drAxis)}${step.detail ? ` ${step.detail}` : ''}` }} ({{ step.moves }}{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }})</span>
-          <div v-for="insert in step.inserted" :key="insert.name">
-            <span class="px-1 font-sans" :class="insert.class">{{ $t(`analysis.insert.${insert.method}`, { slice: insert.name }) }}</span>
-            <span class="text-gray-400"> ({{ insert.count }}/{{ insert.total }})</span>
-          </div>
-        </div>
-        <div v-for="(r, i) in analysis.replacements ?? []" :key="`r${i}`" class="font-mono text-gray-600 dark:text-gray-400">
-          <span class="font-sans">{{ $t('analysis.replacement') }}</span> [{{ r.from }}] → {{ r.to }}
-        </div>
-        <div v-if="analysis.improvement" class="font-mono text-gray-600 dark:text-gray-400">
-          <div class="font-sans font-medium text-lime-700 dark:text-lime-300">
-            {{ $t('analysis.improvement.title') }}
-          </div>
-          <div v-for="(s, i) in analysis.improvement.steps" :key="i">
-            <span class="font-sans">{{ $t(`analysis.improvement.${s.method}`, { slices: s.slices?.join('+') }) }}</span> [{{ s.from }}] → {{ s.to || '∅' }}
-            <span class="text-gray-400">({{ s.moves }})</span>
-          </div>
-          <div class="text-gray-900 dark:text-gray-100">
-            {{ analysis.improvement.solution }} <span class="text-gray-400">({{ analysis.improvement.moves }})</span>
-          </div>
-        </div>
-        <div v-if="switches.length" class="flex flex-wrap gap-x-3">
-          <NuxtLink
-            v-for="sw in switches"
-            :key="sw.stage"
-            :to="analysisSearchLink('switch', sw.stage, { sdrm: sw.drm, sarm: armQuery(sw.arm) })"
-            class="text-amber-700 dark:text-amber-300 hover:underline"
-            :title="$t('analysis.switchTitle')"
-          >
-            {{ $t(`analysis.switch.${sw.stage}`) }} · {{ sw.drm }} {{ formatArm(sw.arm) }}
-          </NuxtLink>
-        </div>
-        <div v-if="analysis.drStepMoves !== null && analysis.optimalDr !== null" class="text-gray-600 dark:text-gray-400">
-          {{ $t('analysis.afterRzp', { moves: analysis.drStepMoves, optimal: analysis.optimalDr }) }}
-        </div>
-        <div v-if="afterDR !== null && analysis.optimalDrFinish !== null" class="text-gray-600 dark:text-gray-400">
-          <template v-if="analysis.optimalDrFinishFree !== null">
-            {{ $t('analysis.afterDRFree', { moves: afterDR, optimal: analysis.optimalDrFinishFree, inDR: analysis.optimalDrFinish }) }}
-          </template>
-          <template v-else>
-            {{ $t('analysis.afterDR', { moves: afterDR, optimal: analysis.optimalDrFinish }) }}
-          </template>
-        </div>
-        <template v-if="solutions.length">
-          <div class="text-gray-500 pt-1">
-            {{ $t('analysis.optimalSolutions') }}
-          </div>
-          <div v-for="s in solutions" :key="s.key" class="flex gap-2">
-            <span class="shrink-0 text-gray-500">{{ s.label }} ({{ s.length }})</span>
-            <div class="min-w-0">
-              <div v-for="moves in s.all.slice(0, INLINE_SOLUTIONS)" :key="moves" class="font-mono">
-                {{ moves }}
-              </div>
-              <button
-                v-if="s.classes > INLINE_SOLUTIONS"
-                type="button"
-                class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
-                @click="solutionsDialog = s"
-              >
-                {{ $t('analysis.allSolutions', { n: s.classes }) }}
-              </button>
+      <div v-if="showDetails" class="mt-1.5 border-l-2 border-indigo-200 dark:border-indigo-800 pl-3 divide-y divide-dashed divide-gray-200 [&>*]:py-2 [&>*:first-child]:pt-0.5 [&>*:last-child]:pb-0.5">
+        <section class="space-y-1">
+          <div v-for="(step, i) in steps" :key="i" class="font-mono">
+            {{ formatAnalysisMoves(step.normal, step.inverse) }}
+            <span class="text-gray-400">//{{ step.unsolved ? step.detail ?? '' : `${step.kind === 'dr' && analysis.outcome === 'dr-merged' ? analysisStepComment('htr', null) : analysisStepComment(step.kind, step.kind === 'eo' ? analysis.eoAxis : analysis.drAxis)}${step.detail ? ` ${step.detail}` : ''}` }} ({{ step.moves }}{{ step.cancelled ? `-${step.cancelled}` : '' }}/{{ step.total }})</span>
+            <div v-for="insert in step.inserted" :key="insert.name" class="mt-0.5">
+              <span class="px-1 font-sans" :class="insert.class">{{ $t(`analysis.insert.${insert.method}`, { slice: insert.name }) }}</span>
+              <span class="text-gray-400"> ({{ insert.count }}/{{ insert.total }})</span>
             </div>
           </div>
-        </template>
-        <div v-if="analysis.repaired" class="text-yellow-600">
-          {{ $t('analysis.repaired') }}
-        </div>
-        <div class="text-gray-400">
-          {{ $t(`analysis.outcomes.${analysis.outcome}`) }}
-          <template v-if="analysis.eoAxis">
-            · EO {{ analysis.eoAxis }}
-          </template>
-          <template v-if="analysis.drAxis">
-            · DR {{ analysis.drAxis }}
-          </template>
-          <template v-if="analysis.drQt !== null">
-            · {{ analysis.drQt }}QT
-          </template>
-        </div>
-        <div v-if="analysis.submissionId">
-          <span v-if="reported" class="text-green-600 dark:text-green-400">
-            {{ $t('analysis.report.done') }}
-          </span>
-          <button v-else type="button" class="text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 inline-flex items-center gap-0.5" @click="reportDialog.reveal()">
-            <Icon name="heroicons:flag" size="12" />
-            {{ $t('analysis.report.button') }}
-          </button>
-        </div>
+          <div v-for="(r, i) in analysis.replacements ?? []" :key="`r${i}`" class="font-mono text-gray-600 dark:text-gray-400">
+            <span class="font-sans">{{ $t('analysis.replacement') }}</span> [{{ r.from }}] → {{ r.to }}
+          </div>
+          <div v-if="switches.length" class="flex flex-wrap gap-x-3">
+            <NuxtLink
+              v-for="sw in switches"
+              :key="sw.stage"
+              :to="analysisSearchLink('switch', sw.stage, { sdrm: sw.drm, sarm: armQuery(sw.arm) })"
+              class="text-amber-700 dark:text-amber-300 hover:underline"
+              :title="$t('analysis.switchTitle')"
+            >
+              {{ $t(`analysis.switch.${sw.stage}`) }} · {{ sw.drm }} {{ formatArm(sw.arm) }}
+            </NuxtLink>
+          </div>
+        </section>
+        <section v-if="analysis.improvement">
+          <div class="mb-1.5 font-medium text-lime-700 dark:text-lime-300">
+            <Icon name="heroicons:light-bulb-16-solid" class="align-[-2px]" size="12" />
+            {{ $t('analysis.improvement.title') }}
+          </div>
+          <ol class="space-y-2 sm:grid sm:grid-cols-[max-content_1fr] sm:gap-x-3 sm:space-y-0 sm:gap-y-1">
+            <li v-for="(s, i) in analysis.improvement.steps" :key="i" class="sm:contents">
+              <span class="block text-gray-500">
+                <span class="text-gray-400 tabular-nums">{{ i + 1 }}.</span>
+                {{ (s.methods ?? [s.method]).map(m => $t(`analysis.improvement.${m}`, { slices: s.slices?.join('+') })).join(' + ') }}
+              </span>
+              <span class="block font-mono mt-0.5 ml-1 pl-2 border-l border-gray-200 sm:mt-0 sm:ml-0 sm:pl-0 sm:border-l-0">
+                <span class="block sm:inline text-gray-400">[{{ s.from }}]</span>
+                <span class="flex sm:inline">
+                  <span class="shrink-0 text-indigo-400 pr-1 sm:px-1">→</span>
+                  <span class="min-w-0">
+                    <span class="text-gray-800 dark:text-gray-200">{{ s.to || '∅' }}</span>
+                    <span class="text-gray-400"> ({{ s.moves }})</span>
+                  </span>
+                </span>
+                <span v-for="rule in s.rules ?? []" :key="rule" class="block text-xs text-gray-400">
+                  <NuxtLink
+                    :to="analysisSearchLink('rule', rule)"
+                    class="font-sans text-indigo-500 hover:underline"
+                    :title="$t('analysis.improvement.ruleSearch')"
+                  >{{ $t('analysis.improvement.rule', { rule }) }}</NuxtLink>
+                  {{ ruleExample(rule) }}
+                </span>
+              </span>
+            </li>
+          </ol>
+          <div class="mt-2 px-2 py-1 font-mono bg-lime-50 dark:bg-lime-900/20 border-l-2 border-lime-500 text-gray-900 dark:text-gray-100">
+            {{ analysis.improvement.solution }} <span class="text-gray-500">({{ analysis.improvement.moves }})</span>
+          </div>
+        </section>
+        <section v-if="solutions.length || afterRzpStat || afterDRStat">
+          <div v-if="solutions.length" class="mb-1.5 font-medium text-gray-600 dark:text-gray-300">
+            {{ $t('analysis.optimalSolutions') }}
+          </div>
+          <div v-if="afterRzpStat || afterDRStat" class="mb-1.5 text-gray-600 dark:text-gray-400">
+            <div v-if="afterRzpStat">
+              {{ afterRzpStat }}
+            </div>
+            <div v-if="afterDRStat">
+              {{ afterDRStat }}
+            </div>
+          </div>
+          <dl v-if="solutions.length" class="space-y-2 sm:grid sm:grid-cols-[max-content_1fr] sm:gap-x-3 sm:space-y-0 sm:gap-y-1.5">
+            <div v-for="s in solutions" :key="s.key" class="sm:contents">
+              <dt class="text-gray-500 whitespace-nowrap">
+                {{ s.label }} <span class="text-gray-400">({{ s.length }})</span>
+              </dt>
+              <dd class="min-w-0 mt-0.5 ml-1 pl-2 border-l border-gray-200 sm:mt-0 sm:ml-0 sm:pl-0 sm:border-l-0">
+                <div v-for="moves in s.all.slice(0, INLINE_SOLUTIONS)" :key="moves" class="font-mono">
+                  {{ moves }}
+                </div>
+                <button
+                  v-if="s.classes > INLINE_SOLUTIONS"
+                  type="button"
+                  class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 dark:hover:text-indigo-300"
+                  @click="solutionsDialog = s"
+                >
+                  {{ $t('analysis.allSolutions', { n: s.classes }) }}
+                </button>
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section class="space-y-1">
+          <div v-if="analysis.repaired" class="text-yellow-600">
+            {{ $t('analysis.repaired') }}
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div class="text-gray-400">
+              {{ $t(`analysis.outcomes.${analysis.outcome}`) }}
+              <template v-if="analysis.eoAxis">
+                · EO {{ analysis.eoAxis }}
+              </template>
+              <template v-if="analysis.drAxis">
+                · DR {{ analysis.drAxis }}
+              </template>
+              <template v-if="analysis.drQt !== null">
+                · {{ analysis.drQt }}QT
+              </template>
+            </div>
+            <template v-if="analysis.submissionId">
+              <span v-if="reported" class="text-green-600 dark:text-green-400">
+                {{ $t('analysis.report.done') }}
+              </span>
+              <button v-else type="button" class="text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 inline-flex items-center gap-0.5" @click="reportDialog.reveal()">
+                <Icon name="heroicons:flag" size="12" />
+                {{ $t('analysis.report.button') }}
+              </button>
+            </template>
+          </div>
+        </section>
       </div>
     </TransitionHeight>
     <Teleport to="body">

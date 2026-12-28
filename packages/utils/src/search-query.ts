@@ -1,3 +1,5 @@
+import type { ImprovementRule } from './improvement-rule'
+import { IMPROVEMENT_RULES } from './improvement-rule'
 import { triggerQueryKeys } from './skeleton'
 
 export interface SearchTerm {
@@ -46,6 +48,8 @@ export interface AnalysisFilters {
   optimal?: OptimalStep[]
   /** Whether a shorter solution was found, or by how many moves. */
   improve?: boolean | NumericFilter
+  /** Each used by the improvement: rules of equal sequences (`R10`), `slice` or `leave` (blockyfish). */
+  rule?: (ImprovementRule | 'slice' | 'leave')[]
   /** Facets without a recognized value, written as `key:none`. */
   missing?: NullableFacet[]
 }
@@ -57,7 +61,7 @@ export const NONE_FILTER_VALUE = 'none'
 
 const NULLABLE_FACET_KEYS: Record<string, NullableFacet> = { subset: 'subset', rzp: 'rzp', drm: 'rzp', arm: 'arm', trigger: 'trigger' }
 
-export const ANALYSIS_FILTER_KEYS = ['user', 'trigger', 'rzp', 'drm', 'arm', 'switch', 'sdrm', 'sarm', 'subset', 'corners', 'edges', 'qt', 'eo', 'dr', 'htr', 'type', 'niss', 'eoniss', 'optimal', 'improve'] as const
+export const ANALYSIS_FILTER_KEYS = ['user', 'trigger', 'rzp', 'drm', 'arm', 'switch', 'sdrm', 'sarm', 'subset', 'corners', 'edges', 'qt', 'eo', 'dr', 'htr', 'type', 'niss', 'eoniss', 'optimal', 'improve', 'rule'] as const
 
 /** Bad corners and edges of a DRM or ARM filter; a missing count matches any. */
 export interface CountFilter {
@@ -175,6 +179,12 @@ export function extractAnalysisFilters(query: string): { filters: AnalysisFilter
         ok = improve !== null
         if (improve !== null)
           next.improve = improve
+        break
+      }
+      case 'rule': {
+        const rules = value.split(',').map(r => (/^blockyfish$/i.test(r) ? 'leave' : /^r\d+$/i.test(r) ? r.toUpperCase() : r.toLowerCase()))
+        ok = rules.every(r => r === 'slice' || r === 'leave' || IMPROVEMENT_RULES.some(({ id }) => id === r))
+        next.rule = rules as AnalysisFilters['rule']
         break
       }
       default: {
