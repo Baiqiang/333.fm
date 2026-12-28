@@ -159,6 +159,11 @@ function addExample(example: string) {
   query.value = `${removeQueryFilters(query.value, [key])} ${example}`.trim()
 }
 
+function searchRule(rule: string) {
+  addExample(`rule:${rule}`)
+  handleSearch()
+}
+
 const competitionTypes = [
   { value: undefined, label: t('common.all') },
   { value: CompetitionType.WEEKLY, label: 'Weekly' },
@@ -455,12 +460,21 @@ useSeoMeta({ title: t('search.title') })
             {{ $t('search.rules') }}
           </div>
           <button
+            v-for="method in ['slice', 'blockyfish']"
+            :key="method"
+            class="flex items-baseline gap-2 w-full text-left hover:bg-indigo-50 dark:hover:bg-indigo-950 px-1"
+            @click="searchRule(method)"
+          >
+            <code class="text-indigo-600 dark:text-indigo-300 shrink-0 w-20">{{ method }}</code>
+            <span class="text-gray-600 dark:text-gray-400">{{ $t(`search.ruleMethods.${method}`) }}</span>
+          </button>
+          <button
             v-for="rule in IMPROVEMENT_RULES"
             :key="rule.id"
             class="flex items-baseline gap-2 w-full text-left hover:bg-indigo-50 dark:hover:bg-indigo-950 px-1"
-            @click="addExample(`rule:${rule.id}`)"
+            @click="searchRule(rule.id)"
           >
-            <code class="text-indigo-600 dark:text-indigo-300 shrink-0 w-8">{{ rule.id }}</code>
+            <code class="text-indigo-600 dark:text-indigo-300 shrink-0 w-20">{{ rule.id }}</code>
             <code class="text-gray-600 dark:text-gray-400">{{ rule.example }}</code>
           </button>
         </div>

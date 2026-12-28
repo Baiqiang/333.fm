@@ -1462,7 +1462,11 @@ export default {
     sortAsc: '升序',
     sortDesc: '降序',
     syntax: '筛选语法',
-    rules: '等价替换规则（点击按规则筛选，每条都包含所有朝向、镜像和逆序）',
+    rules: '优化方法（点击筛选；等价替换规则都包含所有朝向、镜像和逆序）',
+    ruleMethods: {
+      slice: '插入 slice',
+      blockyfish: 'blockyfish 留下 slice',
+    },
     syntaxHelp: {
       user: '某个选手的解法（用户名 / WCA ID）',
       trigger: 'DR trigger',

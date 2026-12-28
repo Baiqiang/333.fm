@@ -1462,7 +1462,11 @@ export default {
     sortAsc: 'Ascending',
     sortDesc: 'Descending',
     syntax: 'Filter syntax',
-    rules: 'Equal sequence rules (click to filter; each covers every orientation, mirror and inverse)',
+    rules: 'Improvement methods (click to filter; equal sequence rules cover every orientation, mirror and inverse)',
+    ruleMethods: {
+      slice: 'Slice inserted',
+      blockyfish: 'Blockyfish leaving slices',
+    },
     syntaxHelp: {
       user: 'Solutions of a solver (name / WCA ID)',
       trigger: 'DR trigger',
